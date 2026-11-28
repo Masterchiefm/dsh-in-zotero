@@ -13,6 +13,7 @@ import { version } from './src/version.js'
 import {
   createInstanceState, createSession, resolveAlive,
   listSessions, archiveSessions, sendPrompt, workspaceDir,
+  refreshTitle, refreshPlaceholderTitles,
 } from './src/sessions.js'
 import { zoteroGuidance, refetchTaskMessage, wishTaskMessage } from './src/prompts.js'
 
@@ -127,6 +128,17 @@ export function apply(ctx, config = {}) {
     'session.archive': async (payload) => {
       const ids = Array.isArray(payload?.sessionIds) ? payload.sessionIds : []
       return archiveSessions(ctx, ids, logger)
+    },
+    // sessionTitle.rename pins a title (source 'user') and the engine's title
+    // service never auto-renames a pinned session — refresh is the deliberate
+    // unpin that regenerates the title from the conversation.
+    'session.title.refresh': async (payload) => {
+      return refreshTitle(ctx, String(payload?.sessionId ?? ''))
+    },
+    // Batch-heal the Zotero workspace's placeholder-titled sessions ("Zotero
+    // 会话" and friends) into real conversation titles.
+    'session.title.refreshZoteroPlaceholders': async (payload) => {
+      return refreshPlaceholderTitles(ctx, { limit: Number(payload?.limit ?? 40) })
     },
     // Every refetch task gets its OWN fresh session (one per item), so task
     // histories never bleed into each other and each agent run starts from a

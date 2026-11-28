@@ -1579,6 +1579,20 @@ DSH.Bridge = (() => {
 		return { ok: true, count: items.length, ids: items.map(i => i.id) };
 	}
 
+	/** Test/diagnostic: regenerate session titles through the engine's title
+	 * service. payload { sessionId } refreshes ONE session; otherwise all
+	 * Zotero-workspace placeholder-titled sessions ("Zotero 会话" and friends)
+	 * are healed in batches of payload.limit (default 40). The engine's rename
+	 * pins titles with source 'user' which disables auto-titling — refresh is
+	 * the deliberate unpin, so this converts the stale backlog into real
+	 * conversation-derived titles. Long-running: LLM call per session. */
+	async function opDebugRetitle(payload = {}) {
+		if (payload?.sessionId) {
+			return DSH.Sidecar.plugin('session.title.refresh', { sessionId: String(payload.sessionId) }, { timeoutMs: 120000 });
+		}
+		return DSH.Sidecar.plugin('session.title.refreshZoteroPlaceholders', { limit: Number(payload?.limit ?? 40) }, { timeoutMs: 600000 });
+	}
+
 	/** Test/diagnostic: run the GitHub update check on demand. payload:
 	 * { install?: bool, forceVersion?: 'x.y.z' (fake the installed version),
 	 *   timeoutMs?: number }. */
@@ -1686,6 +1700,7 @@ DSH.Bridge = (() => {
 		'debug.prefs': opDebugPrefs,
 		'debug.cleanup': opDebugCleanup,
 		'debug.refetch': opDebugRefetch,
+		'debug.retitled': opDebugRetitle,
 		'debug.update': opDebugUpdate,
 		'debug.httpserver': opDebugHttpServer,
 		'debug.wps': opDebugWps,

@@ -137,6 +137,20 @@ async function main() {
 	const unknown = await unknownResponse.json()
 	check('plugin route unknown op → structured error', unknown.ok === false && unknown.error?.code === 'zotero/unknown-op')
 
+	// --- title service plumbing ---------------------------------------------------
+	// The Zotero side creates list sessions UNTITLED (a creation-time rename
+	// pins the title with source 'user' and the engine's title service never
+	// auto-renames a pinned session). These routes expose the deliberate unpin.
+	const retitleResponse = await api('/api/zotero/rpc', { op: 'session.title.refresh', payload: { sessionId: created.sessionId } })
+	const retitled = await retitleResponse.json()
+	check('plugin route session.title.refresh (blank session)', retitled.ok === true, JSON.stringify(retitled).slice(0, 80))
+
+	const retitleAllResponse = await api('/api/zotero/rpc', { op: 'session.title.refreshZoteroPlaceholders', payload: { limit: 5 } })
+	const retitledAll = await retitleAllResponse.json()
+	check('plugin route session.title.refreshZoteroPlaceholders', retitledAll.ok === true
+		&& Number.isInteger(retitledAll.scanned) && Number.isInteger(retitledAll.matched) && retitledAll.matched === 0,
+	`scanned=${retitledAll.scanned} matched=${retitledAll.matched}`)
+
 	// --- direct tool execution against the mock bridge ---------------------------
 	// (These run in THIS process; the tools only need the env vars.)
 	process.env.DSH_ZOTERO_PORT = String(mock.port)

@@ -213,3 +213,82 @@ export async function archiveSessions(ctx, sessionIds, logger = console) {
   }
   return { ok: true, archived, count: archived.length }
 }
+
+// Placeholder titles the Zotero side stamps on fresh sessions (historical
+// spellings included — old sessions out there carry all variants). Mirrors
+// PLACEHOLDER_TITLES in sessionWindow.js; keep the two in step.
+const PLACEHOLDER_TITLES = new Set(['Zotero会话', 'Zotero 会话', 'Zotero 文献会话'])
+
+/** Re-run the automatic title service for ONE session. Needed because
+ * `sessionTitle.rename` pins a title with the `user` source — the engine's
+ * title service then refuses to schedule any automatic revision for that
+ * session — so placeholder-named sessions stay "Zotero 会话" forever.
+ * `sessionTitle.refresh` is the documented deliberate unpin: it regenerates
+ * over a pinned user title from the session's messages. */
+export async function refreshTitle(ctx, sessionId) {
+  if (typeof ctx.sessionTitle?.refresh !== 'function') {
+    return { ok: false, reason: 'engine has no sessionTitle.refresh' }
+  }
+  const resolved = await ctx.sessionController.resolveAgent(String(sessionId ?? '')).catch(() => undefined)
+  if (!resolved || ('error' in resolved)) return { ok: false, reason: 'not-alive' }
+  const snapshot = await ctx.sessionTitle.refresh(resolved.agent.session)
+  return { ok: true, title: snapshot ? String(snapshot.title ?? '') : '' }
+}
+
+/** Unpin + regenerate titles for the Zotero workspace's placeholder sessions
+ * that actually carry a conversation (blank ones have no input to derive a
+ * title from — they get swept by the Zotero side instead). The full session
+ * list is walked uncapped (listSessions caps at 100); per-session failures are
+ * reported, never thrown. `limit` bounds one call so HTTP callers can drive
+ * the backlog in batches. */
+export async function refreshPlaceholderTitles(ctx, { limit = 40 } = {}) {
+  if (typeof ctx.sessionTitle?.refresh !== 'function') {
+    return { ok: false, reason: 'engine has no sessionTitle.refresh' }
+  }
+  const result = await ctx.sessionController.list({}, AbortSignal.timeout(30_000))
+  const items = Array.isArray(result?.items) ? result.items : []
+  const zoteroDir = workspaceDir().replaceAll('\\', '/').toLowerCase()
+  const archived = new Set(
+    Array.isArray(ctx.workspaceRegistry?.archivedSessionIds)
+      ? ctx.workspaceRegistry.archivedSessionIds.map(String)
+      : [],
+  )
+  const targets = []
+  let blankPlaceholders = 0
+  for (const summary of items) {
+    const sessionId = String(summary.sessionId)
+    if (archived.has(sessionId) || summary.running === true) continue
+    if (String(summary.cwd ?? '').replaceAll('\\', '/').toLowerCase() !== zoteroDir) continue
+    const title = String(summary?.projections?.values?.title ?? summary.title ?? '').trim()
+    if (!PLACEHOLDER_TITLES.has(title) && title !== '') continue
+    if (summary.blank === true) { blankPlaceholders++; continue }
+    targets.push(sessionId)
+  }
+  const batch = targets.slice(0, Math.max(1, Number(limit) || 40))
+  let refreshed = 0
+  const failures = []
+  const queue = [...batch]
+  const worker = async () => {
+    while (queue.length) {
+      const sessionId = queue.shift()
+      try {
+        const outcome = await refreshTitle(ctx, sessionId)
+        if (outcome.ok) refreshed++
+        else failures.push({ sessionId, reason: outcome.reason })
+      }
+      catch (error) {
+        failures.push({ sessionId, reason: String(error?.message ?? error).slice(0, 200) })
+      }
+    }
+  }
+  await Promise.all(Array.from({ length: Math.min(4, batch.length) }, worker))
+  return {
+    ok: true,
+    scanned: items.length,
+    matched: targets.length,
+    refreshed,
+    remaining: Math.max(0, targets.length - batch.length),
+    blankPlaceholders,
+    failures,
+  }
+}

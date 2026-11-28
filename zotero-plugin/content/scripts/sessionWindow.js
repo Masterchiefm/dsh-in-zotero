@@ -1048,7 +1048,10 @@ DSH.SessionWindow = (() => {
 		}
 		else {
 			try {
-				sessionId = await createSession(itemTitle(itemID) || 'Zotero 文献会话');
+				// Article title when we have one (deliberate pin); otherwise leave
+				// untitled — a placeholder rename would pin it and disable the
+				// engine's auto-titling for this session.
+				sessionId = await createSession(itemTitle(itemID) || '');
 				setBinding(itemID, sessionId);
 			}
 			catch (e) {
@@ -1176,12 +1179,17 @@ DSH.SessionWindow = (() => {
 
 	async function newSessionForCurrentMode() {
 		try {
+			// List-mode sessions are created UNTITLED: dsh's title service names
+			// them after the first exchange. Renaming at creation would pin the
+			// title (source 'user') and permanently disable auto-titling — that's
+			// how every session used to sit on "Zotero 会话" forever. Reader
+			// sessions keep the article title as a deliberate pin.
 			const title = state.current?.mode === 'reader' && state.current.itemID
-				? (itemTitle(state.current.itemID) || 'Zotero 文献会话')
-				: 'Zotero 会话';
+				? (itemTitle(state.current.itemID) || '')
+				: '';
 			const sessionId = await createSession(title);
 			applyCurrentSession(sessionId);
-			state.current.title = title; // known at creation — skip one poll cycle
+			state.current.title = title; // refilled by the title poll once dsh names it
 			void refreshSelector();
 			void sweepEmptySessions();
 		}
@@ -1319,6 +1327,10 @@ DSH.SessionWindow = (() => {
 
 		// Resolve the session for this open.
 		let sessionId = null;
+		// Only reader sessions get a creation-time title (the article name, a
+		// deliberate pin). List-mode sessions stay untitled so dsh's title
+		// service can name them after the first exchange — a rename here would
+		// pin the title and permanently disable auto-titling.
 		let title = '';
 		if (mode === 'reader' && itemID) {
 			const bound = getBinding(itemID);
@@ -1327,9 +1339,7 @@ DSH.SessionWindow = (() => {
 			}
 		}
 		if (!sessionId) {
-			title = mode === 'reader' && itemID
-				? (itemTitle(itemID) || 'Zotero 文献会话')
-				: 'Zotero 会话';
+			if (mode === 'reader' && itemID) title = itemTitle(itemID) || '';
 			sessionId = await createSession(title);
 			if (mode === 'reader' && itemID) setBinding(itemID, sessionId);
 		}
