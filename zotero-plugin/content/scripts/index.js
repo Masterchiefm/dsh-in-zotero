@@ -403,6 +403,15 @@ Zotero.DSHinZotero = {
 				DSH.Util.log('wps bridge register failed', e);
 			}
 
+			// Word citation formatting endpoints (headless citeproc driver for
+			// the zotero_word_* agent tools). Independent of the sidecar.
+			try {
+				DSH.Word.register();
+			}
+			catch (e) {
+				DSH.Util.log('word bridge register failed', e);
+			}
+
 			// Prerequisite: Zotero's HTTP server must be on for the tools to
 			// reach the bridge. Delayed past boot so the dialog never interrupts
 			// startup; toast-level feedback only.
@@ -548,8 +557,9 @@ Zotero.DSHinZotero = {
 
 		onShutdown() {
 			try { DSH.Sidecar.stop(); } catch (e) { /* best effort */ }
-			try { DSH.Bridge.unregister(); } catch (e) { /* best effort */ }
-			try { DSH.WPS.unregister(); } catch (e) { /* best effort */ }
+		try { DSH.Bridge.unregister(); } catch (e) { /* best effort */ }
+		try { DSH.WPS.unregister(); } catch (e) { /* best effort */ }
+		try { DSH.Word.unregister(); } catch (e) { /* best effort */ }
 			try { DSH.E2E?.unregister(); } catch (e) { /* only present in e2e mode */ }
 			try { Zotero.Reader.unregisterEventListener?.('renderToolbar', DSH.UI.onRenderToolbar); } catch (e) { /* best effort */ }
 			try { Zotero.Notifier.unregisterObserver('dsh-in-zotero-tabs'); } catch (e) { /* best effort */ }

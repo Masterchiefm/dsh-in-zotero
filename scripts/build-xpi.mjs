@@ -28,6 +28,11 @@ const PAYLOAD = [
 	'src/sessions.js',
 	'src/translate.js',
 	'src/tools.js',
+	'src/word/zip.js',
+	'src/word/xml.js',
+	'src/word/htmlruns.js',
+	'src/word/docx.js',
+	'src/word/index.js',
 ]
 
 const sidecarSource = fs.readFileSync(path.join(PLUGIN, 'content', 'scripts', 'sidecar.js'), 'utf8')

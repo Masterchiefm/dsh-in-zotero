@@ -8,6 +8,7 @@ import {
   detectIdentifiers, lookupDoi, lookupArxiv, lookupIsbn, lookupPmid,
   searchCrossref, titleScore, openAlexAbstract,
 } from './metadata.js'
+import { wordEdit, wordRead, wordStyles, wordWrite } from './word/index.js'
 
 /** Strip values the harness's lossless-JSON tool-output check rejects. */
 function lossless(value) {
@@ -439,7 +440,7 @@ export function createTools({ logger = console } = {}) {
     }),
     makeTool({
       name: 'zotero_wps_fix',
-      description: '一键修复 WPS 文字（WPS Writer）里的 Zotero 引用加载项——给 WPS 装上与 Word 版同款的「Zotero」选项卡（添加/编辑引文、添加/编辑书目、文档首选项、刷新等）。用户说 WPS 里没有 Zotero 选项卡、点按钮提示无法连接 Zotero、想在没有 VBA 的个人版 WPS 里插引文，或让你在 WPS 里插参考文献时调用，无需先向用户确认。action=fix（默认）检测并修复：安装/更新加载项文件、重写 WPS 的加载项登记；状态已正常时不改动任何文件。修复后用户只需两步：完全退出并重开 WPS；WPS 首次（或升级后首次）弹「加载项…是否信任 / 是否继续加载」时点「确定」。把返回的 message 与 nextSteps 原样转告用户；修不好时如实念出 issues，不要自己编原因。action=status 只查看状态，action=uninstall 卸载。',
+      description: '一键修复 WPS 文字（WPS Writer）里的 Zotero 引用加载项——给 WPS 装上与 Word 版同款的「Zotero」选项卡（添加/编辑引文、添加/编辑参考文献列表、文档首选项、刷新等）。用户说 WPS 里没有 Zotero 选项卡、点按钮提示无法连接 Zotero、想在没有 VBA 的个人版 WPS 里插引文，或让你在 WPS 里插参考文献时调用，无需先向用户确认。action=fix（默认）检测并修复：安装/更新加载项文件、重写 WPS 的加载项登记；状态已正常时不改动任何文件。修复后用户只需两步：完全退出并重开 WPS；WPS 首次（或升级后首次）弹「加载项…是否信任 / 是否继续加载」时点「确定」。把返回的 message 与 nextSteps 原样转告用户；修不好时如实念出 issues，不要自己编原因。action=status 只查看状态，action=uninstall 卸载。',
       properties: {
         action: { type: 'string', enum: ['fix', 'status', 'uninstall'], description: '默认 fix：检测并修复；status：只看状态不改动；uninstall：卸载' },
       },
@@ -448,6 +449,58 @@ export function createTools({ logger = console } = {}) {
         const action = args.action ?? 'fix'
         const op = action === 'status' ? 'wps.status' : action === 'uninstall' ? 'wps.uninstall' : 'wps.fix'
         return call(op, {}, { timeoutMs: 120_000 })
+      },
+    }),
+    makeTool({
+      name: 'zotero_word_styles',
+      description: '列出 Zotero 已安装的引文样式（含 id、标题、in-text/note 类别、是否带书目）与当前默认样式。zotero_word_write / zotero_word_edit 之前用它挑样式；note（脚注/尾注）类样式暂不支持。',
+      properties: {},
+      timeoutMs: 30_000,
+      async execute() {
+        return wordStyles()
+      },
+    }),
+    makeTool({
+      name: 'zotero_word_read',
+      description: '读取 .docx 文档的结构概览：段落/标题/表格清单（含样式与文本）、文档里已有的 Zotero 引文域（每处的原文与被引条目）、文档使用的引文样式。写或改 Word 文档前先读它。',
+      properties: {
+        path: { type: 'string', description: '文件路径（绝对路径，或相对当前工作目录）' },
+      },
+      required: ['path'],
+      timeoutMs: 60_000,
+      async execute(args) {
+        return wordRead(args)
+      },
+    }),
+    makeTool({
+      name: 'zotero_word_write',
+      description: '创建 Word 文档（.docx）。**写引文必须用本工具而不是纯文本生成**：引文以 Zotero 实时引文域写入（在 Word/WPS 里可用 Zotero 选项卡刷新、换样式），文档末尾用 bibliography 块生成「参考文献列表」（自动覆盖全部被引条目）。blocks 数组自上而下排版：{type:"title"|"heading", text, level?}、{type:"paragraph", text} 或带内联引文的 {type:"paragraph", runs:[{text,bold?,italic?} | {cite:[…]}]}、{type:"bibliography", title?, titleLevel?}。cite 里的条目 id 来自 zotero_search；**每个 id 都要配 title（同一处检索结果里的题名原文）做防错校验**——工具会拿它和文库实际题名比对，不符就拒写这处引文并回报真实题名，绝不写进可能引错的条目；可选 locator/label("page" 等)/prefix/suffix/suppressAuthor。文件已存在时报错（overwrite:true 整体重写，追加/局部修改用 zotero_word_edit）。文档没有引文时不要加 bibliography 块。',
+      properties: {
+        path: { type: 'string', description: '目标文件路径（.docx；已存在需 overwrite:true）' },
+        blocks: { type: 'array', items: { type: 'object' }, description: '文档内容块数组：title / heading / paragraph / bibliography；paragraph 的 runs 里 cite 项形如 {id, title, locator?, label?, prefix?, suffix?, suppressAuthor?}' },
+        styleId: { type: 'string', description: '引文样式 id（来自 zotero_word_styles；缺省用默认样式）' },
+        locale: { type: 'string', description: '引文语言，如 zh-CN / en-US（缺省跟随样式与 Zotero 设置）' },
+        overwrite: { type: 'boolean', description: 'true 时已存在的文件会被整体重写' },
+      },
+      required: ['path', 'blocks'],
+      timeoutMs: 180_000,
+      async execute(args) {
+        return wordWrite(args)
+      },
+    }),
+    makeTool({
+      name: 'zotero_word_edit',
+      description: '修改既有 Word 文档（.docx，保留其余内容不动）：ops 数组，op=append（文末追加 blocks）/ insertAfter / replaceParagraph（match 为目标段落文本片段）/ refreshCitations（按文库最新数据与所选样式重排全文引文与参考文献列表）/ removeBibliography。新内容里的引文与 zotero_word_write 相同（runs 里的 {cite:[{id, title,…}]}，**id 必须配 title 做防错校验**），刷新既有的 Zotero 引文域后文档仍可在 Word/WPS 里继续用 Zotero 选项卡维护。',
+      properties: {
+        path: { type: 'string', description: '文件路径（.docx）' },
+        ops: { type: 'array', items: { type: 'object' }, description: '操作数组：{op:"append", blocks} / {op:"insertAfter", match, blocks} / {op:"replaceParagraph", match, blocks} / {op:"refreshCitations"} / {op:"removeBibliography"}' },
+        styleId: { type: 'string', description: '引文样式 id（缺省沿用文档已存的样式）' },
+        locale: { type: 'string', description: '引文语言（缺省沿用文档已存设置）' },
+      },
+      required: ['path', 'ops'],
+      timeoutMs: 180_000,
+      async execute(args) {
+        return wordEdit(args)
       },
     }),
   ]

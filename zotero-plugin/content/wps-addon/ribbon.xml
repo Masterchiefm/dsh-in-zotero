@@ -11,7 +11,7 @@
           <button id="btnAddAnnotation" label="插入批注" onAction="OnAction" getImage="GetImage" size="large" supertip="选择文献的 PDF 批注（高亮/注释），整理成一条笔记插入到光标处。" keytip="A"/>
         </group>
         <group id="zoteroWpsBibGroup" label="参考文献表">
-          <button id="btnAddEditBibliography" label="添加/编辑书目" onAction="OnAction" getImage="GetImage" size="large" supertip="在光标处插入参考文献表；已有参考文献表时重新生成它。" keytip="B"/>
+          <button id="btnAddEditBibliography" label="添加/编辑参考文献列表" onAction="OnAction" getImage="GetImage" size="large" supertip="在光标处插入参考文献列表；已有参考文献列表时重新生成它。" keytip="B"/>
           <button id="btnDocPrefs" label="文档首选项" onAction="OnAction" getImage="GetImage" supertip="设置本文档使用的引文样式、语言，以及引文放正文还是脚注/尾注。" keytip="P"/>
           <button id="btnRefresh" label="刷新" onAction="OnAction" getImage="GetImage" supertip="按文库里的最新数据和所选样式，更新全文的引文和参考文献表。" keytip="R"/>
           <button id="btnUnlink" label="取消引文链接" onAction="OnAction" getImage="GetImage" supertip="移除全文的引文域代码，之后这份文档不再与 Zotero 关联（不可撤销）。" keytip="U"/>

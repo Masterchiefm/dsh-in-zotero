@@ -109,9 +109,15 @@ dsh 获得 21 个 `zotero_*` 工具：检索、读全文（真实路径）、改
 
 ### WPS 文字里的 Zotero 引用（0.1.24 新增）
 
-给 WPS 文字装上与 Word 版同款的 Zotero 引用：WPS 里出现「Zotero」选项卡（添加/编辑引文、插入笔记/批注、添加/编辑书目、文档首选项、刷新、取消引文链接），保存出来的文档格式与 Word 版互通（在 Word 和 WPS 之间来回改都能识别）。走 WPS 官方 JS 加载项通道——**个人版可用、不需要 VBA、不联网、不需要管理员权限**。
+给 WPS 文字装上与 Word 版同款的 Zotero 引用：WPS 里出现「Zotero」选项卡（添加/编辑引文、插入笔记/批注、添加/编辑参考文献列表、文档首选项、刷新、取消引文链接），保存出来的文档格式与 Word 版互通（在 Word 和 WPS 之间来回改都能识别）。走 WPS 官方 JS 加载项通道——**个人版可用、不需要 VBA、不联网、不需要管理员权限**。
 
 **入口**：Zotero 设置 → dsh-in-zotero → 「WPS 文字引用」→ 一键修复；agent（dsh 对话里）也可以直接让它「修复 WPS 引用」（`zotero_wps_fix` 工具）。装完重启 WPS，首次加载时 WPS 会问一次「是否信任该加载项」，点「确定」即可。
+
+### 让 AI 直接写带引文的 Word 文档（0.1.25 新增）
+
+dsh 对话里新增 `zotero_word_read / zotero_word_write / zotero_word_edit / zotero_word_styles` 四个工具：让 AI 生成综述、读书报告、论文初稿等 Word 文档（.docx）时，**凡是引用文库文献的位置都以 Zotero 实时引文域写入**（跟 Word/WPS 插件写出的域代码同构），文末用「参考文献列表」书目域自动汇总全部被引条目。这样的文档在 Word / WPS 里打开后可以继续用 Zotero 选项卡刷新、换样式——不是写死的假文本。既有的 Zotero 文档也可以让 AI 追加内容、改段落、刷新引文（按文库最新数据重排）。
+
+**入口**：直接对 dsh 说，比如「把我「XX 分类」里的文献整理成一篇带引文的综述，存成 docx」「给这份文档补一节相关工作」（把文件路径告诉它）。引文条目必须真实存在于文库；脚注/尾注类引文样式暂不支持（工具会提示改用 in-text 样式）。
 
 > 提示：若之前装过官方 Zotero 的 Word 插件（`%APPDATA%\Microsoft\Word\STARTUP\Zotero.dotm`），WPS 会兼容加载出第二个英文「Zotero」选项卡——它在 WPS 个人版里因缺少 VBA 无法工作，可在 Word 里正常使用，或从 Word 的启动项里移除。
 
