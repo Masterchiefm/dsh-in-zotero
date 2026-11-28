@@ -62,6 +62,8 @@ node tests/sidecar-live.test.mjs       # 真模型（需要 ~/.dsh 已配置模�
 
 ### 实机迭代循环（改 zotero-plugin 后）
 
+> ⚠️ **给运行在 Zotero 内部的 agent（本插件自己的 dsh 会话）**：本节的「关 Zotero / 重启 Zotero」步骤**绝不执行**——你就跑在这台 Zotero 里，重启它等于亲手杀死自己的宿主与运行中的会话（0.1.27 实弹：agent 为让新 payload 生效重启了 Zotero，引擎被孤儿化后与插件新 spawn 的引擎形成同 profile 多实例，目标会话在新引擎内存投影里永远「对话占用」）。你只做到 `npm run build` + 自检 + 汇报，然后请用户**手动**关闭并重开 Zotero（顺带完成换 xpi），等用户确认重启完成后再继续实机验证。
+
 1. `npm run build`
 2. 关 Zotero（`taskkill /IM zotero.exe /F`）
 3. 复制 xpi 到 profile 并同步版本号（见下方"实机部署片段"）
@@ -146,6 +148,11 @@ powershell -NoProfile -Command "Start-Process 'C:\Program Files\Zotero\zotero.ex
 39. **word_write 嵌套 blocks 静默丢文（0.1.26 实弹，简报任务当场咬）**：agent 在 paragraph 块里又嵌套了一层 ``blocks``（正确字段是平铺的 ``runs``），旧版 planBlocks 只认认识字段、静默丢弃全部正文与引文，返回 ok 且 citations:0——只留标题的「成功文档」。三重修复：① planBlocks 结构校验宁可报错不猜——任何块出现 `blocks` 字段、paragraph 同时带 text+runs、run 既无 text 也无 cite、cite 为空数组，一律 word/invalid 并附正确结构示意（测试见 tests/word.test.mjs『nested blocks rejected』等 4 例）；② guidance 补 blocks SOP：平铺数组、runs 直接放段落里、绝不再嵌套 blocks、写完必须核对 blocks/citations 计数与 citedItems；③ 样式形态主动交代：缺省 APA = 括号内作者-年份引文（用户问题一即此——不是 bug，是样式形态没提前说明），中文论文常用数字制（GB/T 7714、NLM、IEEE），用户没说样式时先 zotero_word_styles 按用途选/问。
 
 40. **书目域只覆盖「格式化会话里注册过」的条目——bibliography-only append 恒空（0.1.27 实弹，简报任务当场咬）**：citeproc 的 `makeBibliography()` 只为 `updateItems` 注册进引擎的 id 集产出条目。`zotero_word_edit` 的 `append {type:'bibliography'}` 块自身**没有引文簇**（citations:[]），引擎注册表为空 → 书目恒空 → 文档里只落一个「参考文献列表」标题段，而 citations 却全部格式化成功——故障被「正文成功」掩护，呈现为 bibliographyEntries:0 的静默半成品（实弹连吃 3 次）。修复：① index.js 的 `withExistingCitationsForBibliography`——凡 op 想要书目，把文档既有引文域代码追加到簇表**尾部**（assemble 只按 run.cite 下标取前 op 簇，追加簇只负责注册进引擎、不写入文档）；② Zotero 侧 word.format 书目为空时如实带回 `bibliographyReason`（citations 为空 / makeBibliography 无产出），不再静默 null；③ write/edit 两侧 bibliographyEntries:0 且想书目的都带 hint 指出原因与重试路径。**诊断捷径**：书目的「有/无」只看引擎注册表——单簇探针能出书目 ≠ 多簇能出 ≠ 零簇能出，`{"citations":[],"bibliography":true}` 是最小复现。测试：tests/word.test.mjs『bibliography-only append registers existing citations』（重复码去重一次、无引文文档不追加）。另注意：桌面版引擎宿主里的旧 payload 在进程重启前仍在内存——磁盘文件换新 ≠ 在跑新代码，验证要么新起进程直 import payload（`file://` URL，Windows 裸盘符路径 ESM 拒收），要么重启引擎。
+
+41. **插件自己的 dsh agent 重启 Zotero = 自杀（0.1.28 规则化）**：0.1.27 部署时，agent 照「实机迭代循环」taskkill 了 Zotero——它自己就跑在这台 Zotero 里。宿主被杀 → 它的引擎**孤儿化但进程不死**（turn 继续跑完、提交正常落盘），新 Zotero 起来后插件又 spawn 新引擎 → **同 profile 多实例**（3 僵尸 + 1 现役）。新引擎是在 turn 进行中加载目标会话的，内存投影停在「turn 打开」，旧引擎后来写盘的 turn/end 它看不见 → 该会话「对话占用」无法解除、无法继续对话。**处置**：把全部引擎进程杀光（含现役，它们只服务本插件、会话已按记录落盘）→ `debug.open` 走插件生命周期重建引擎与页面 → 新引擎干净重读档案，占用解除。**预防（三处明文）**：guidance（zoteroGuidance 的「绝不重启或关闭 Zotero」条）、wishTaskMessage 流程第 3 步（部署边界）、实机迭代循环的警告框——重启/关闭 Zotero 只能由用户手动完成，agent 只交代步骤。诊断多实例：`Get-CimInstance Win32_Process | Where-Object { $_.CommandLine -match 'bin.js --profile dsh-in-zotero' }` 数 DeepSeek Harness.exe / node.exe 的数量；占用判定读 `~/.dsh/storages/session_projcache/sessions/<id>.json` 的 `turnBoundary.openTurnStartSeq` / `approvalState.turnOpen`（null/false = 档案层干净，占用在引擎内存）。**多帧 session.v4.jsonl.zstd 解包**：文件是「session 头帧 + N 个记录帧」的 zstd 拼接，Node 的 `zstdDecompressSync`/`createZstdDecompress` 都只解第一帧——按 RFC 8878 走帧骨架（FHD 位段 → 窗口/字典/FCS 长度 → 3 字节块头循环至 last 块 → 可选 4 字节 checksum）切帧后逐帧解（30 行 node 脚本可解 319 帧/1.8MB）。
+
+42. **payload 文件的 UTF-8 BOM 是「生产无症状、测试全 404」的双标回归（0.1.26 引入 / 0.1.28 修复）**：0.1.26 起编辑器给 `dsh-plugin/package.json` 加了 BOM——引擎加载 profile bundle 时严格 `JSON.parse` 拒收 BOM，stderr 只打一行 `skipping profile bundle "dsh-in-zotero-bridge": SyntaxError: Unexpected token '﻿'`，全部 `/api/zotero/*` 路由 404。生产侥幸无症状：seedProfile 走 `IOUtils.readTextFile`（读时剥 BOM）+ `writeTextFile`，落盘的副本恰好干净；而 tests/sidecar.test.mjs 是裸 `copyFileSync`，BOM 直达引擎。教训：① 「生产在跑」≠「payload 文件干净」，改 payload 后必须跑 sidecar 离线测试（它从 `dsh-plugin/` 源目录直拷 seed，是 BOM/文件清单的忠实探测器）；② 引擎侧唯一症状是 bundle 被 skip + 404，诊断法=直启引擎看 stderr 的 `skipping profile bundle`；③ 提交前可 `find dsh-plugin -name '*.json' -o -name '*.yml' | xargs -I{} sh -c 'head -c3 {} | od -An -tx1 | grep -q efbbbf && echo BOM: {}'` 审计。
+
 ## debug.* 诊断端点（token 守卫，随插件发行）
 
 `POST http://127.0.0.1:23119/dsh-bridge/<op>`，头 `x-dsh-in-zotero-token: <profile>/dsh-in-zotero/bridge-token 的内容>`：

@@ -32,6 +32,7 @@ export function zoteroGuidance(context) {
     '- zotero_update / zotero_item 使用条目的数字 id（来自 zotero_search / zotero_collections 的返回）；字段名用 Zotero 标准字段名（title、creators 数组、DOI、publicationTitle、date、volume、issue、pages、abstractNote…），可用 zotero_itemtypes 查询每种条目类型的合法字段与作者类型。',
     '- 检索类问题：先用 zotero_search 查询；若无结果，换关键词变体重试（同义词、英文拼写、单复数、可能的手误），每次失败都换新变体，不要用同一关键词反复重试；各类变体都找不到时如实告知，并列出库里最接近的条目供参考。',
     '- **用户的需求超出了上面工具的能力时，不要止步于「做不到」**：先如实说明现有能力边界，然后主动问一句「这个功能现在还没有——dsh 无所不能，要不要我现在就把它做出来？」。用户同意就按插件开发流程开工：克隆 https://github.com/Masterchiefm/dsh-in-zotero → 读仓库根的 AGENTS.md → 实现改动 → node scripts/check.mjs 自检 → 向用户汇报改了什么、如何验证（也可以提示用户在 Zotero 设置 → dsh-in-zotero 里点「新功能许愿」开一个专门的开发会话）；用户不要就作罢，不要纠缠。',
+    '- **绝不重启或关闭 Zotero，绝不杀 dsh 引擎/sidecar 进程**：你就运行在用户正在使用的这台 Zotero 进程里——任何杀掉/退出/重启 Zotero 的操作（taskkill zotero、退出主窗口、Zotero 退出流程等）或杀掉引擎进程的动作，都等于亲手杀死自己的运行环境：正在进行的会话被腰斩、对话占用卡死无法解除、僵尸引擎堆积。插件仓库 AGENTS.md 里「关 Zotero → 换 xpi → 重启」的实机部署步骤是写给 Zotero **之外**的开发者看的，其中的杀/启步骤你绝不执行：你的改动做到 `npm run build` + 自检为止，然后明确告诉用户「新版本已构建完成，请您手动关闭并重新打开 Zotero 完成更新」，等用户确认重启完成后才继续实机验证。重启/关闭 Zotero 永远只能由用户亲手完成——即使用户让你重启，也只把步骤交代清楚、由用户动手。',
   ]
   // 分类上下文（Zotero 侧随 chat.context 推来的 collection 树位置）：list 模式
   // 整段说明（任务可能与该分类相关、也可能无关，由 agent 按问题判断）；reader/
@@ -158,7 +159,7 @@ export function wishTaskMessage() {
     '【流程】',
     '1. 问清需求：新功能要说清预期行为与触发入口；bug 要复现步骤、现象与期望。信息不足就继续追问，不要臆测。',
     '2. 需求明确后：把仓库克隆到当前工作目录的子目录（git clone https://github.com/Masterchiefm/dsh-in-zotero），先读 AGENTS.md 再定位并实现改动；改动保持保守，贴合仓库既有风格。',
-    '3. 完成后自检（node scripts/check.mjs）并向用户汇报：改了什么、涉及哪些文件、如何验证。',
+    '3. 完成后自检（node scripts/check.mjs）、npm run build 打包新 xpi，并向用户汇报：改了什么、涉及哪些文件、如何验证。**安装新 xpi 与重启 Zotero 必须由用户手动完成**——你正运行在这台 Zotero 里，任何 taskkill/退出/重启 Zotero 或杀 sidecar/引擎进程的动作都是亲手杀死自己的运行环境（会话被腰斩、对话占用卡死、僵尸进程堆积，0.1.27 曾实弹发生）。给用户写清手动步骤：完全关闭 Zotero → 把仓库根的 dsh-in-zotero.xpi 复制到 profile 的 extensions\\dsh-in-zotero@dsh.local.xpi → 把 extensions.json 里 dsh-in-zotero@dsh.local 的 version 改成与 manifest 一致 → 重新打开 Zotero。等用户确认重启完成后才继续实机验证。',
     '4. 用户认可改动后，**询问用户要不要把这个改动作为 Pull Request 提交到仓库**（https://github.com/Masterchiefm/dsh-in-zotero）：愿意就协助走 fork → 分支 → 提交 → PR 的流程（有 gh CLI 或用户 token 时可直接代办），不愿意就提供 patch 文件或改动说明供其自行处理，不要纠缠。',
   ].join('\n')
 }
