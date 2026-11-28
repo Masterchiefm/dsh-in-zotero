@@ -181,6 +181,21 @@ function paragraphCount(bib) {
 	return paragraphs.length
 }
 
+/**
+ * 书目域只覆盖「格式化会话里注册进 citeproc 引擎」的条目（word.format 里
+ * updateItems 的 id 集）。append 一个 bibliography 块时该块自身没有引文簇，
+ * citations 为空 → 引擎注册表为空 → makeBibliography 产出空表 → 文档里只落
+ * 了一个「参考文献列表」标题段（0.1.26 实弹事故，此前被静默吞掉）。因此凡
+ * op 想要书目，就把文档里**已有的引文域代码**追加到簇表尾部：assemble 只按
+ * run.cite 的下标取前 op 簇，追加的簇只负责把条目注册进引擎，不写入文档。
+ * （导出供离线测试）
+ */
+export function withExistingCitationsForBibliography(clusters, wantsBibliography, doc) {
+	if (!wantsBibliography || !doc) return clusters
+	const codes = [...new Set(doc.fields().filter((f) => !f.isBibliography).map((f) => f.code))]
+	return codes.length ? clusters.concat(codes.map((code) => [{ code }])) : clusters
+}
+
 /** plan + format → 段落 XML 列表与统计。 */
 function assemble(plan, format) {
 	const xmlParts = []
@@ -334,7 +349,9 @@ export async function wordWrite({ path: filePath, blocks, styleId, locale, overw
 		hint: doubleParen.length
 			? '存在引文被文字括号包裹的问题（见 warnings），成品会有双括号，请修正后重写'
 			: stats.bibliographyEntries === 0 && wantsBibliography
-				? '文档没有任何引文，所以没有生成参考文献列表（参考文献列表会覆盖全部被引条目）'
+				? clusters.length === 0
+					? '文档没有任何引文，所以没有生成参考文献列表（参考文献列表会覆盖全部被引条目）'
+					: `书目没有生成出来${format?.bibliographyReason ? `：${format.bibliographyReason}` : ''}——正文引文已正常写入，可用 zotero_word_edit 追加 {op:'append',blocks:[{type:'bibliography'}]} 重试`
 				: undefined,
 	}
 }
@@ -355,6 +372,7 @@ export async function wordEdit({ path: filePath, ops, styleId, locale } = {}) {
 
 	const results = []
 	const skipped = []
+	const bibHints = []
 	let refresh = null
 
 	for (const op of ops) {
@@ -379,7 +397,14 @@ export async function wordEdit({ path: filePath, ops, styleId, locale } = {}) {
 		const { plan, clusters, wantsBibliography } = planBlocks(op.blocks)
 		let format = null
 		try {
-			format = await formatCitations({ clusters, wantsBibliography, styleId: effStyleId, locale: effLocale })
+			// bibliography 块自身没有引文簇时，把文档既有引文一并送进格式化会话
+			//（只注册进引擎、不写入文档），makeBibliography 才有条目可出
+			format = await formatCitations({
+				clusters: withExistingCitationsForBibliography(clusters, wantsBibliography, doc),
+				wantsBibliography,
+				styleId: effStyleId,
+				locale: effLocale,
+			})
 		}
 		catch (e) {
 			return asError(e, 'word/format-error')
@@ -401,6 +426,11 @@ export async function wordEdit({ path: filePath, ops, styleId, locale } = {}) {
 		}
 		skipped.push(...skippedOf(format))
 		results.push({ op: action, blocks: xmlParts.length, citations: stats.citations, bibliographyEntries: stats.bibliographyEntries })
+		if (wantsBibliography && stats.bibliographyEntries === 0) {
+			bibHints.push(clusters.length === 0 && !doc.fields().some((f) => !f.isBibliography)
+				? '文档没有任何引文，所以没有生成参考文献列表（参考文献列表会覆盖全部被引条目）'
+				: `书目没有生成出来${format?.bibliographyReason ? `：${format.bibliographyReason}` : ''}——请先刷新引文或用 refreshCitations 重试`)
+		}
 		if (format?.prefs?.xml) {
 			refresh = { ...refresh, prefsXml: format.prefs.xml }
 		}
@@ -415,6 +445,7 @@ export async function wordEdit({ path: filePath, ops, styleId, locale } = {}) {
 		updatedCitations: refresh?.updated,
 		bibliographyRefreshed: refresh?.bibliography,
 		skipped: orUndefined(skipped),
+		hint: orUndefined(bibHints),
 	}
 }
 

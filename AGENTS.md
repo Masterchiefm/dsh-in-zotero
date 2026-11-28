@@ -144,6 +144,8 @@ powershell -NoProfile -Command "Start-Process 'C:\Program Files\Zotero\zotero.ex
 
 
 39. **word_write 嵌套 blocks 静默丢文（0.1.26 实弹，简报任务当场咬）**：agent 在 paragraph 块里又嵌套了一层 ``blocks``（正确字段是平铺的 ``runs``），旧版 planBlocks 只认认识字段、静默丢弃全部正文与引文，返回 ok 且 citations:0——只留标题的「成功文档」。三重修复：① planBlocks 结构校验宁可报错不猜——任何块出现 `blocks` 字段、paragraph 同时带 text+runs、run 既无 text 也无 cite、cite 为空数组，一律 word/invalid 并附正确结构示意（测试见 tests/word.test.mjs『nested blocks rejected』等 4 例）；② guidance 补 blocks SOP：平铺数组、runs 直接放段落里、绝不再嵌套 blocks、写完必须核对 blocks/citations 计数与 citedItems；③ 样式形态主动交代：缺省 APA = 括号内作者-年份引文（用户问题一即此——不是 bug，是样式形态没提前说明），中文论文常用数字制（GB/T 7714、NLM、IEEE），用户没说样式时先 zotero_word_styles 按用途选/问。
+
+40. **书目域只覆盖「格式化会话里注册过」的条目——bibliography-only append 恒空（0.1.27 实弹，简报任务当场咬）**：citeproc 的 `makeBibliography()` 只为 `updateItems` 注册进引擎的 id 集产出条目。`zotero_word_edit` 的 `append {type:'bibliography'}` 块自身**没有引文簇**（citations:[]），引擎注册表为空 → 书目恒空 → 文档里只落一个「参考文献列表」标题段，而 citations 却全部格式化成功——故障被「正文成功」掩护，呈现为 bibliographyEntries:0 的静默半成品（实弹连吃 3 次）。修复：① index.js 的 `withExistingCitationsForBibliography`——凡 op 想要书目，把文档既有引文域代码追加到簇表**尾部**（assemble 只按 run.cite 下标取前 op 簇，追加簇只负责注册进引擎、不写入文档）；② Zotero 侧 word.format 书目为空时如实带回 `bibliographyReason`（citations 为空 / makeBibliography 无产出），不再静默 null；③ write/edit 两侧 bibliographyEntries:0 且想书目的都带 hint 指出原因与重试路径。**诊断捷径**：书目的「有/无」只看引擎注册表——单簇探针能出书目 ≠ 多簇能出 ≠ 零簇能出，`{"citations":[],"bibliography":true}` 是最小复现。测试：tests/word.test.mjs『bibliography-only append registers existing citations』（重复码去重一次、无引文文档不追加）。另注意：桌面版引擎宿主里的旧 payload 在进程重启前仍在内存——磁盘文件换新 ≠ 在跑新代码，验证要么新起进程直 import payload（`file://` URL，Windows 裸盘符路径 ESM 拒收），要么重启引擎。
 ## debug.* 诊断端点（token 守卫，随插件发行）
 
 `POST http://127.0.0.1:23119/dsh-bridge/<op>`，头 `x-dsh-in-zotero-token: <profile>/dsh-in-zotero/bridge-token 的内容>`：

@@ -281,7 +281,11 @@ DSH.Word = (() => {
 		})
 
 		// --- 书目 ------------------------------------------------------------------
+		// 书目只覆盖注册进引擎的条目（updateItems 的 id 集）：citations 为空时
+		// 注册表为空、makeBibliography 必然产出空表——如实带回原因，绝不静默
+		// 返回 null 让文档只落一个书目标题段（0.1.26 实弹事故）。
 		let bibliography = null
+		let bibliographyReason
 		if (wantBibliography) {
 			const bib = engine.makeBibliography()
 			if (bib && Array.isArray(bib[1]) && bib[1].length) {
@@ -301,6 +305,11 @@ DSH.Word = (() => {
 						tabStopsCount: Array.isArray(bibStyle.tabStops) ? bibStyle.tabStops.length : 0,
 					},
 				}
+			}
+			else {
+				bibliographyReason = allIds.length === 0
+					? '格式化会话没有任何引文条目（citations 为空），书目引擎注册表为空'
+					: 'makeBibliography() 未产出任何条目（条目可能都不是可进书目的类型）'
 			}
 		}
 
@@ -328,6 +337,7 @@ DSH.Word = (() => {
 			noteStyle: false,
 			clusters: outClusters,
 			bibliography,
+			bibliographyReason,
 			prefs: { xml: prefsXml },
 		}
 	}

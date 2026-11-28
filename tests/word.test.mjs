@@ -26,7 +26,7 @@ import {
 	pprXml,
 	textRunXml,
 } from '../dsh-plugin/src/word/docx.js'
-import { buildDocument, doubleParenWarnings, planBlocks } from '../dsh-plugin/src/word/index.js'
+import { buildDocument, doubleParenWarnings, planBlocks, withExistingCitationsForBibliography } from '../dsh-plugin/src/word/index.js'
 
 const ROOT = path.dirname(path.dirname(fileURLToPath(import.meta.url)))
 
@@ -203,6 +203,30 @@ console.log('\n--- bibliography field (spans paragraphs) ---')
 	removed.insertParagraphXml([`<w:p>${textRunXml('keep me')}</w:p>`].concat(bibliographyParagraphsXml(BIB_CODE, entries, ppr)))
 	removed.removeBibliographyField(removed.fields()[0])
 	check('removeBibliography leaves body clean', removed.body.children.filter((c) => c.name === 'w:p').length === 1)
+}
+
+console.log('\n--- bibliography-only append registers existing citations (0.1.26 事故回归) ---')
+{
+	const CITE_A = ' ADDIN ZOTERO_ITEM CSL_CITATION {"citationID":"RgaA0001","properties":{"formattedCitation":"(Liu, 2021)","plainCitation":"(Liu, 2021)","noteIndex":0},"citationItems":[{"id":593,"uris":["http://zotero.org/users/local/items/A1"],"itemData":{"id":593,"type":"article-journal","title":"T1"}}],"schema":"https://github.com/citation-style-language/schema/raw/master/csl-citation.json"} '
+	const CITE_B = ' ADDIN ZOTERO_ITEM CSL_CITATION {"citationID":"RgaB0002","properties":{"formattedCitation":"(Wang, 2025)","plainCitation":"(Wang, 2025)","noteIndex":0},"citationItems":[{"id":550,"uris":["http://zotero.org/users/local/items/B2"],"itemData":{"id":550,"type":"article-journal","title":"T2"}}],"schema":"https://github.com/citation-style-language/schema/raw/master/csl-citation.json"} '
+	const doc = WordDocument.create()
+	doc.insertParagraphXml([
+		`<w:p>${textRunXml('综述 ')}${citationFieldRunsXml(CITE_A, textRunXml('(Liu, 2021)'))}</w:p>`,
+		`<w:p>${textRunXml('进展 ')}${citationFieldRunsXml(CITE_B, textRunXml('(Wang, 2025)'))}${citationFieldRunsXml(CITE_A, textRunXml('(Liu, 2021)'))}</w:p>`,
+		`<w:p>${bibliographyParagraphsXml(' ADDIN ZOTERO_BIBL {} CSL_BIBLIOGRAPHY ', [{ runsXml: textRunXml('e') }], { style: 'Bibliography' }).join('')}</w:p>`,
+	])
+	const opClusters = [] // bibliography-only 块：自身没有引文簇
+	const augmented = withExistingCitationsForBibliography(opClusters, true, doc)
+	const codes = augmented.map((c) => c[0].code)
+	check('bibliography-only append picks up existing citation codes',
+		augmented.length === 2 && codes.includes(CITE_A.trim()) && codes.includes(CITE_B.trim()),
+		JSON.stringify(codes.map((c) => c.slice(0, 40))))
+	check('duplicate citation code registered once', augmented.filter((c) => c[0].code === CITE_A.trim()).length === 1)
+	check('no citations wanted → clusters unchanged', withExistingCitationsForBibliography(opClusters, false, doc) === opClusters)
+	check('no existing fields → clusters unchanged', (() => {
+		const empty = WordDocument.create()
+		return withExistingCitationsForBibliography([[{ id: 1 }]], true, empty).length === 1
+	})())
 }
 
 console.log('\n--- Zotero document prefs (Word-native XML form) ---')
