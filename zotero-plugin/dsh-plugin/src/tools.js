@@ -6,7 +6,7 @@
 import { call, getConnection } from './zoteroClient.js'
 import {
   detectIdentifiers, lookupDoi, lookupArxiv, lookupIsbn, lookupPmid,
-  searchCrossref, titleScore, openAlexAbstract,
+  queryFromFileName, searchCrossref, titleScore, openAlexAbstract,
 } from './metadata.js'
 import { wordEdit, wordRead, wordStyles, wordWrite } from './word/index.js'
 
