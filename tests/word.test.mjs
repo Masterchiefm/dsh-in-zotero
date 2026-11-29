@@ -242,6 +242,12 @@ console.log('\n--- Zotero document prefs (Word-native XML form) ---')
 	check('no customXml parts written (Word 原生 b:Sources 地盘不碰)',
 		![...doc.parts.keys()].some((k) => k.startsWith('customXml')))
 	check('content-type override registered for custom.xml', doc.partText('[Content_Types].xml').includes('/docProps/custom.xml'))
+	// Word 严格校验 custom.xml 根命名空间：写成 custom-document-properties（多了
+	// 一个 document）会让真机 Word 弹「发现无法读取的内容」修复框并剥掉整个部件
+	// （WPS 宽容，0.1.33 实弹教训）。ECMA-376 的 URI 是 custom-properties。
+	check('custom.xml root namespace is the ECMA-376 custom-properties URI',
+		doc.partText('docProps/custom.xml').includes('officeDocument/2006/custom-properties"')
+		&& !doc.partText('docProps/custom.xml').includes('custom-document-properties'))
 	// 长内容分块 + 覆盖写不残留
 	const longXml = `<data data-version="3"><style id="${'x'.repeat(600)}"/></data>`
 	doc.writeZoteroPrefs({ prefsXml: longXml })
@@ -263,7 +269,7 @@ console.log('\n--- Zotero document prefs (Word-native XML form) ---')
 			prop.children.push(makeElement('vt:lpwstr', {}, [chunk]))
 			return serializeXml(prop)
 		}).join('')
-		const xml = '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>\n<Properties xmlns="http://schemas.openxmlformats.org/officeDocument/2006/custom-document-properties" xmlns:vt="http://schemas.openxmlformats.org/officeDocument/2006/docPropsVTypes">' + props + '</Properties>'
+		const xml = '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>\n<Properties xmlns="http://schemas.openxmlformats.org/officeDocument/2006/custom-properties" xmlns:vt="http://schemas.openxmlformats.org/officeDocument/2006/docPropsVTypes">' + props + '</Properties>'
 		jsonDoc.parts.set('docProps/custom.xml', Buffer.from(xml, 'utf8'))
 	}
 	check('legacy JSON v4 prefs (WPS 加载项形态) still parsed', jsonDoc.zoteroPrefs()?.style?.styleID === 'apa-json')

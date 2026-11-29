@@ -45,7 +45,7 @@ function coreXml() {
 
 const APP_XML = `${XMLDECL}<Properties xmlns="http://schemas.openxmlformats.org/officeDocument/2006/extended-properties"><Application>Zotero in dsh</Application><AppVersion>1.0000</AppVersion></Properties>`
 
-const CUSTOM_PROPS_SHELL = `${XMLDECL}<Properties xmlns="http://schemas.openxmlformats.org/officeDocument/2006/custom-document-properties" xmlns:vt="http://schemas.openxmlformats.org/officeDocument/2006/docPropsVTypes"></Properties>`
+const CUSTOM_PROPS_SHELL = `${XMLDECL}<Properties xmlns="http://schemas.openxmlformats.org/officeDocument/2006/custom-properties" xmlns:vt="http://schemas.openxmlformats.org/officeDocument/2006/docPropsVTypes"></Properties>`
 
 // ---------------------------------------------------------------- 基本构造器
 
