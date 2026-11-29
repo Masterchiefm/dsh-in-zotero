@@ -38,6 +38,8 @@ import os from 'node:os'
 import path from 'node:path'
 import zlib from 'node:zlib'
 import { fileURLToPath, pathToFileURL } from 'node:url'
+import { isWsl, wslZoteroHomes } from '../src/platform.js'
+export { isWsl, wslZoteroHomes } // re-exported for the offline tests
 
 export const ADDON_ID = 'dsh-in-zotero@dsh.local'
 export const TOKEN_HEADER = 'x-dsh-in-zotero-token'
@@ -71,15 +73,20 @@ const ROOT = path.dirname(path.dirname(fileURLToPath(import.meta.url)))
 
 /** Candidate "Zotero home" directories (the one that holds profiles.ini).
  * ZOTERO_PROFILES_DIR (pointing at the Profiles dir itself) wins — that is the
- * same override the dsh payload uses for tests. */
-export function zoteroHomes({ platform = process.platform, env = process.env, home = os.homedir() } = {}) {
+ * same override the dsh payload uses for tests. On Linux inside WSL the
+ * Windows install is also probed (profiles readable via /mnt/c; mirrored
+ * networking reaches its HTTP server at 127.0.0.1) — keep the connection
+ * resolver's zoteroProfilesDirs() in the same shape (src/platform.js). */
+export function zoteroHomes({ platform = process.platform, env = process.env, home = os.homedir(), wsl = isWsl({ platform }), wslMount = '/mnt/c', wslUsers } = {}) {
 	if (env.ZOTERO_PROFILES_DIR) return [path.dirname(env.ZOTERO_PROFILES_DIR)]
 	if (platform === 'win32') {
 		const appData = env.APPDATA || path.join(home, 'AppData', 'Roaming')
 		return [path.join(appData, 'Zotero', 'Zotero')]
 	}
 	if (platform === 'darwin') return [path.join(home, 'Library', 'Application Support', 'Zotero')]
-	return [path.join(home, '.zotero', 'zotero'), path.join(home, '.var', 'app', 'org.zotero.Zotero', '.zotero', 'zotero')]
+	const homes = [path.join(home, '.zotero', 'zotero'), path.join(home, '.var', 'app', 'org.zotero.Zotero', '.zotero', 'zotero')]
+	if (wsl) homes.push(...wslZoteroHomes({ mount: wslMount, users: wslUsers }))
+	return homes
 }
 
 /** Parse profiles.ini (Firefox/Zotero format) into profile records.

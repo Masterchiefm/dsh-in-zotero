@@ -208,7 +208,7 @@ async function main() {
 		const profileName = 'zotero-standalone-test'
 		const profileDir = path.join(home, 'profiles', profileName)
 		const bridgeDir = path.join(profileDir, 'node_modules', 'dsh-in-zotero')
-		const files = ['package.json', 'cordis.patch.yml', 'index.js', 'client.js', 'src/version.js', 'src/connection.js', 'src/zoteroClient.js', 'src/metadata.js', 'src/prompts.js', 'src/sessions.js', 'src/translate.js', 'src/tools.js', 'src/word/zip.js', 'src/word/xml.js', 'src/word/htmlruns.js', 'src/word/docx.js', 'src/word/index.js']
+		const files = ['package.json', 'cordis.patch.yml', 'index.js', 'client.js', 'src/version.js', 'src/connection.js', 'src/platform.js', 'src/zoteroClient.js', 'src/metadata.js', 'src/prompts.js', 'src/sessions.js', 'src/translate.js', 'src/tools.js', 'src/word/zip.js', 'src/word/xml.js', 'src/word/htmlruns.js', 'src/word/docx.js', 'src/word/index.js']
 		for (const rel of files) {
 			fs.mkdirSync(path.dirname(path.join(bridgeDir, rel)), { recursive: true })
 			fs.copyFileSync(path.join(PAYLOAD, rel), path.join(bridgeDir, rel))

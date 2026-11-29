@@ -68,10 +68,10 @@
 				<label control="dsh-custom-dir" value="本地 dsh 包目录（可选）："/>
 				<html:input id="dsh-custom-dir" type="text" style="flex: 1;"
 					preference="extensions.zotero.dsh-in-zotero.dshCustomDir"
-					placeholder="如 C:\Users\you\AppData\Roaming\npm\node_modules\@deepseek-ai\dsh"/>
+					placeholder="如 C:\Users\you\AppData\Roaming\npm\node_modules\@deepseek-ai\dsh 或 /usr/local/lib/node_modules/@deepseek-ai/dsh"/>
 				<button id="dsh-custom-pick" label="浏览…"/>
 			</hbox>
-			<label class="dsh-hint">自动模式下填写且目录内存在 lib\bin.js 时优先使用它；留空则依次使用 dsh 桌面版内核 → npm 内置运行时。目录失效时自动跳过。点「浏览…」选择含 lib\bin.js 的目录。</label>
+			<label class="dsh-hint">自动模式下填写且目录内存在 lib/bin.js 时优先使用它；留空则依次使用 dsh 桌面版内核 → npm 内置运行时。目录失效时自动跳过。点「浏览…」选择含 lib/bin.js 的目录。</label>
 		</vbox>
 
 		<vbox id="dsh-attach-box" hidden="true">
@@ -83,14 +83,14 @@
 			</hbox>
 			<label class="dsh-hint">不启动任何进程，接入一个正在运行的 dsh web 实例。从其浏览器地址栏复制完整地址（必须带 ?token=…；token 过期后重新复制）。</label>
 			<label class="dsh-hint" id="dsh-attach-plugin-path">桥插件文件位置：…</label>
-			<label class="dsh-hint">要获得翻译与文献工具：把上述目录里的 dsh-in-zotero 文件夹复制到目标实例 profile 的 node_modules\ 下，并在其 package.json 的 dsh.profile.bundles 数组加入 "dsh-in-zotero"，重启目标实例；仅对话则无需此步。</label>
+			<label class="dsh-hint">要获得翻译与文献工具：把上述目录里的 dsh-in-zotero 文件夹复制到目标实例 profile 的 node_modules/ 下，并在其 package.json 的 dsh.profile.bundles 数组加入 "dsh-in-zotero"，重启目标实例；仅对话则无需此步。</label>
 		</vbox>
 
 		<hbox id="dsh-node-box" align="center">
-			<label control="dsh-node-path" value="node.exe 路径（留空自动检测）："/>
+			<label control="dsh-node-path" value="Node 路径（留空自动检测）："/>
 			<html:input id="dsh-node-path" type="text" style="flex: 1;"
 				preference="extensions.zotero.dsh-in-zotero.nodePath"
-				placeholder="C:\Program Files\nodejs\node.exe"/>
+				placeholder="如 C:\Program Files\nodejs\node.exe 或 /usr/local/bin/node"/>
 		</hbox>
 		<label class="dsh-hint" id="dsh-node-hint">仅内置运行时与本地 dsh 包目录需要 Node ≥ 24.9；桌面版内核与连接模式无需。</label>
 
@@ -99,10 +99,10 @@
 				<label control="dsh-desktop-dir" value="桌面版安装目录（可选）："/>
 				<html:input id="dsh-desktop-dir" type="text" style="flex: 1;"
 					preference="extensions.zotero.dsh-in-zotero.desktopDir"
-					placeholder="如 C:\Users\you\AppData\Local\Programs\DeepSeek Harness"/>
+					placeholder="如 C:\Users\you\AppData\Local\Programs\DeepSeek Harness 或 /opt/DeepSeek Harness"/>
 				<button id="dsh-desktop-pick" label="浏览…"/>
 			</hbox>
-			<label class="dsh-hint">桌面版装在非默认位置或为便携版、自动检测不到时，在此手动指定（目录须含 DeepSeek Harness.exe）。留空走自动检测。点「浏览…」选择安装目录。</label>
+			<label class="dsh-hint">桌面版装在非默认位置或为便携版、自动检测不到时，在此手动指定（目录须含 DeepSeek Harness 主程序）。留空走自动检测。点「浏览…」选择安装目录。</label>
 		</vbox>
 	</groupbox>
 

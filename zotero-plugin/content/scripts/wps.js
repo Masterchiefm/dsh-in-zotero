@@ -10,8 +10,11 @@
 //      /dsh-bridge/wps.* 端点说话，由这里中转给 Zotero 的集成端点。
 //
 // 部署形态（实测 WPS 12.1 个人版，与官方 wpsjs build --exe 自解压包的写法一致）：
-//   %APPDATA%\Kingsoft\wps\jsaddons\zotero-in-wps_<版本>\{index.html,ribbon.xml,js\…}
-//   %APPDATA%\Kingsoft\wps\jsaddons\publish.xml
+//   Windows: %APPDATA%\Kingsoft\wps\jsaddons\zotero-in-wps_<版本>\{index.html,ribbon.xml,js\…}
+//   Linux:   ~/.local/share/Kingsoft/wps/jsaddons\… （同一机制同一格式，实测 WSL
+//            Ubuntu 22.04 的 WPS Office 12.1.2；官方 deb 固定装在 /opt/kingsoft/wps-office）
+//   公共登记文件（两种平台同名同格式）：
+//   <jsaddons>\publish.xml
 //     <jsplugins><jsplugin name="zotero-in-wps" type="wps" url="zotero-in-wps_<版本>"
 //       version="<版本>" enable="enable_dev" install="null" customDomain=""/></jsplugins>
 // WPS 首次加载（以及文件内容变化后）会弹一次「是否信任 / 已被修改，是否继续加载」，
@@ -40,7 +43,22 @@ DSH.WPS = (() => {
 
 	// ---------------------------------------------------------------- 路径与检测
 
+	/** The per-user app-data root holding Kingsoft/wps/jsaddons on this
+	 * platform: %APPDATA% on Windows; the XDG data home (~/.local/share) on
+	 * Linux — the Linux WPS keeps jsaddons there (same mechanism and publish
+	 * format as Windows, measured on WPS 12.1.2 in WSL Ubuntu 22.04);
+	 * ~/Library/Application Support on macOS by convention — no real machine
+	 * to verify, and detectWps() refuses to promise it either. */
 	function appDataDir() {
+		if (Zotero.isMac) return DSH.Util.joinPath(DSH.Util.homeDir(), 'Library', 'Application Support');
+		if (!Zotero.isWin) {
+			try {
+				const xdg = Services.env.get('XDG_DATA_HOME');
+				if (xdg) return xdg;
+			}
+			catch (e) { /* env unavailable — fall to the default below */ }
+			return DSH.Util.joinPath(DSH.Util.homeDir(), '.local', 'share');
+		}
 		try {
 			const env = Services.env.get('APPDATA');
 			if (env) return env;
@@ -100,10 +118,15 @@ DSH.WPS = (() => {
 	}
 
 	/**
-	 * 检测 WPS：注册表 InstallRoot（个人版装在 %LOCALAPPDATA%，企业版常在
-	 * %ProgramFiles%），找不到再扫常见安装目录。返回 { dir, exe, version, origin } 或 null。
+	 * 检测 WPS。Windows：注册表 InstallRoot（个人版装在 %LOCALAPPDATA%，企业版
+	 * 常在 %ProgramFiles%），找不到再扫常见安装目录；Linux：官方 deb/rpm 固定
+	 * 装在 /opt/kingsoft/wps-office（无版本号子目录，二进制 office6/wps）；
+	 * macOS：没有实机依据，不做承诺（返回 null，链路优雅降级）。
+	 * 返回 { dir, exe, version, origin } 或 null。
 	 */
 	async function detectWps() {
+		if (Zotero.isMac) return null;
+		if (!Zotero.isWin) return detectWpsLinux();
 		const Ci = Components.interfaces;
 		const COMMON = 'Software\\Kingsoft\\Office\\6.0\\Common';
 		const candidates = [];
@@ -142,6 +165,16 @@ DSH.WPS = (() => {
 		for (const candidate of candidates) {
 			const exe = DSH.Util.joinPath(candidate.dir, ...WPS_EXE_REL);
 			if (await DSH.Util.pathExists(exe)) return { ...candidate, exe };
+		}
+		return null;
+	}
+
+	/** Linux 的 WPS 检测：目录探测就够（deb/rpm 布局固定），注册表是 Windows
+	 * 专属通道。版本号留空（dpkg 元数据的解析不值得为此引入）。 */
+	async function detectWpsLinux() {
+		for (const dir of ['/opt/kingsoft/wps-office', '/usr/local/kingsoft/wps-office']) {
+			const exe = DSH.Util.joinPath(dir, 'office6', 'wps');
+			if (await DSH.Util.pathExists(exe)) return { dir, exe, version: '', origin: 'default-location' };
 		}
 		return null;
 	}
@@ -330,11 +363,16 @@ DSH.WPS = (() => {
 	async function install({ force = false } = {}) {
 		const before = await overview();
 		if (!before.wps) {
+			const hint = Zotero.isMac
+				? 'macOS 的 WPS 安装路径尚未实测支持。'
+				: Zotero.isWin
+					? '请先安装 WPS：https://www.wps.cn ，装好后再点一次修复。'
+					: '请先安装 WPS Office（官方 deb/rpm 包，装在 /opt/kingsoft/wps-office），装好后再点一次修复。';
 			return {
 				ok: false,
 				code: 'wps/not-installed',
 				healthy: false,
-				message: '没有检测到 WPS 文字（WPS Writer）。请先安装 WPS：https://www.wps.cn ，装好后再点一次修复。',
+				message: `没有检测到 WPS 文字（WPS Writer）。${hint}`,
 				status: before,
 			};
 		}

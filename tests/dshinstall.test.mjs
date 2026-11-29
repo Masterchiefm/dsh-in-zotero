@@ -22,7 +22,7 @@ import { fileURLToPath } from 'node:url'
 const ROOT = path.dirname(path.dirname(fileURLToPath(import.meta.url)))
 const INSTALLER = fs.readFileSync(path.join(ROOT, 'zotero-plugin', 'content', 'scripts', 'dshInstall.js'), 'utf8')
 const PAYLOAD_DIR = path.join(ROOT, 'dsh-plugin')
-const PLUGIN_FILES = ['package.json', 'cordis.patch.yml', 'index.js', 'client.js', 'src/version.js', 'src/connection.js', 'src/zoteroClient.js', 'src/metadata.js', 'src/prompts.js', 'src/sessions.js', 'src/translate.js', 'src/tools.js', 'src/word/zip.js', 'src/word/xml.js', 'src/word/htmlruns.js', 'src/word/docx.js', 'src/word/index.js']
+const PLUGIN_FILES = ['package.json', 'cordis.patch.yml', 'index.js', 'client.js', 'src/version.js', 'src/connection.js', 'src/platform.js', 'src/zoteroClient.js', 'src/metadata.js', 'src/prompts.js', 'src/sessions.js', 'src/translate.js', 'src/tools.js', 'src/word/zip.js', 'src/word/xml.js', 'src/word/htmlruns.js', 'src/word/docx.js', 'src/word/index.js']
 
 let failed = 0
 const check = (name, condition, detail = '') => {

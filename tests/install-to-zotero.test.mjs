@@ -155,6 +155,34 @@ async function main() {
 
 	check('zoteroHomes honours ZOTERO_PROFILES_DIR',
 		mod.zoteroHomes({ env: { ZOTERO_PROFILES_DIR: '/tmp/x/Profiles' } })[0] === '/tmp/x')
+	check('zoteroHomes win32 uses APPDATA (or a home fallback)',
+		JSON.stringify(mod.zoteroHomes({ platform: 'win32', env: { APPDATA: 'C:\\Users\\u\\AppData\\Roaming' } }))
+			=== JSON.stringify([path.join('C:\\Users\\u\\AppData\\Roaming', 'Zotero', 'Zotero')])
+		&& mod.zoteroHomes({ platform: 'win32', env: {}, home: 'H' })[0] === path.join('H', 'AppData', 'Roaming', 'Zotero', 'Zotero'))
+	check('zoteroHomes darwin reads the Library path',
+		mod.zoteroHomes({ platform: 'darwin', env: {}, home: 'H' })[0] === path.join('H', 'Library', 'Application Support', 'Zotero'))
+	check('zoteroHomes linux returns ~/.zotero + the Flatpak path',
+		JSON.stringify(mod.zoteroHomes({ platform: 'linux', env: {}, home: 'H' }))
+			=== JSON.stringify([path.join('H', '.zotero', 'zotero'), path.join('H', '.var', 'app', 'org.zotero.Zotero', '.zotero', 'zotero')]))
+	check('zoteroHomes linux+WSL stub appends the Windows users via the mount',
+		JSON.stringify(mod.zoteroHomes({ platform: 'linux', env: {}, home: 'H', wsl: true, wslUsers: ['alice'] }))
+			=== JSON.stringify([
+				path.join('H', '.zotero', 'zotero'),
+				path.join('H', '.var', 'app', 'org.zotero.Zotero', '.zotero', 'zotero'),
+				path.join('/mnt/c', 'Users', 'alice', 'AppData', 'Roaming', 'Zotero', 'Zotero'),
+			]))
+	check('zoteroHomes wsl users can be scanned from a mount root (stubbed dir)', (() => {
+		const root = fs.mkdtempSync(path.join(os.tmpdir(), 'dsh-wsl-mount-'))
+		for (const user of ['realuser', 'Public', 'Default User']) fs.mkdirSync(path.join(root, 'Users', user), { recursive: true })
+		fs.writeFileSync(path.join(root, 'Users', 'desktop.ini'), '')
+		const homes = mod.zoteroHomes({ platform: 'linux', env: {}, home: 'H', wsl: true, wslMount: root })
+		return homes.length === 3 && homes[2] === path.join(root, 'Users', 'realuser', 'AppData', 'Roaming', 'Zotero', 'Zotero')
+	})())
+	check('isWsl detects WSL from /proc/version text and rejects native linux',
+		mod.isWsl({ platform: 'linux', procVersion: 'Linux version 5.15.153.1-microsoft-standard-WSL2' })
+		&& mod.isWsl({ platform: 'linux', procVersion: 'Linux version 4.4.0-19041-Microsoft Microsoft Windows' })
+		&& !mod.isWsl({ platform: 'linux', procVersion: 'Linux version 6.5.0-generic' })
+		&& !mod.isWsl({ platform: 'win32' }))
 
 	// --- xpi reading ----------------------------------------------------------
 	check('readXpiVersion reads manifest.json out of the zip', mod.readXpiVersion(xpi).version === XPI_VERSION)

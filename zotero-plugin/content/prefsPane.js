@@ -156,7 +156,7 @@
 			});
 		};
 		bind('dsh-custom-pick', 'dsh-custom-dir', '选择包含 lib/bin.js 的 dsh 包目录');
-		bind('dsh-desktop-pick', 'dsh-desktop-dir', '选择 dsh 桌面版安装目录（含 DeepSeek Harness.exe）');
+		bind('dsh-desktop-pick', 'dsh-desktop-dir', '选择 dsh 桌面版安装目录（含 DeepSeek Harness 主程序）');
 	}
 
 	/** The install section: reflect whether the npm runtime is present and

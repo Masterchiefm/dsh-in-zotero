@@ -99,15 +99,33 @@ DSH.Util = (() => {
 	}
 
 	/** Absolute-path join; splits slash-bearing segments (PathUtils.join rejects
-	 * components that contain separators, e.g. 'src/tools.js'). */
+	 * components that contain separators, e.g. 'src/tools.js'). Rethrows with the
+	 * segment list attached — PathUtils' bare NS_ERROR_FILE_UNRECOGNIZED_PATH
+	 * says nothing about WHICH component it refused (the 0.1.34 Linux bring-up
+	 * needed exactly that). */
 	function joinPath(...parts) {
+		const list = parts.map((p) => String(p)).filter((p) => p !== '');
 		const segments = [];
-		for (const part of parts) {
-			for (const segment of String(part).split('/')) {
+		for (const part of list) {
+			for (const segment of part.split('/')) {
 				if (segment !== '') segments.push(segment);
 			}
 		}
-		return PathUtils.join(...segments);
+		try {
+			// POSIX absolute paths must NOT be handed to PathUtils.join as bare
+			// components: the split above strips the leading '/', and join would
+			// silently return a RELATIVE path ('/home/chief/.zotero/…' became
+			// 'home/chief/.zotero/…' resolved against the CWD — 0.1.34 Linux
+			// bring-up; macOS has the same bug, Windows never noticed because
+			// its absolute paths are single backslash segments that survive the
+			// split intact). Re-anchor those by hand; Windows/macOS drive or UNC
+			// leads keep using PathUtils.join.
+			if (list[0]?.startsWith('/')) return '/' + segments.join('/');
+			return PathUtils.join(...segments);
+		}
+		catch (e) {
+			throw new Error(`joinPath failed (${e?.message ?? e}): ${JSON.stringify(segments)}`);
+		}
 	}
 
 	async function pathExists(path) {

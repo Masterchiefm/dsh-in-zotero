@@ -149,7 +149,7 @@ function zoteroInstallManualLines(snapshot) {
   return [
     '【Zotero 插件自动安装手册】（连接成功后本手册自动消失）',
     `当前状态判定：${stateText}。可随时用 zotero_status 工具复核。`,
-    '启动/唤醒 Zotero（安装时则相反，必须先完全退出）：Windows 依次试 C:\\Program Files\\Zotero\\zotero.exe、C:\\Program Files (x86)\\Zotero\\zotero.exe，找不到就查注册表 HKLM\\SOFTWARE\\Microsoft\\Windows\\CurrentVersion\\Uninstall\\Zotero 的 InstallLocation；macOS `open -a Zotero`；Linux `zotero`。启动后等 15–20 秒再验证。',
+    '启动/唤醒 Zotero（安装时则相反，必须先完全退出）：Windows 依次试 C:\\Program Files\\Zotero\\zotero.exe、C:\\Program Files (x86)\\Zotero\\zotero.exe，找不到就查注册表 HKLM\\SOFTWARE\\Microsoft\\Windows\\CurrentVersion\\Uninstall\\Zotero 的 InstallLocation；macOS `open -a Zotero`；Linux 依次试 `zotero`（PATH 里）、/opt/zotero/zotero、`flatpak run org.zotero.Zotero`、`snap run zotero`；agent 自己跑在 WSL 里时 Windows 侧 Zotero 在 /mnt/c/Program Files*/Zotero/zotero.exe（mirrored 网络下桥端口 23119 直通）。启动后等 15–20 秒再验证。',
     '⚠️ 三条判据（0.1.32 及以前的手册就是栽在这里，别再踩）：',
     '- 把 xpi 拷进 <profile>/extensions/ 在 Zotero 10 上**等于没装**：插件管理器不再扫描该目录，extensions.json 没有记录 → 插件不加载 → /dsh-bridge/* 永远 404。只拷文件、反复重启 Zotero 是纯粹的空转。',
     '- <profile>/dsh-in-zotero/bridge-token 存在 **≠** 插件已加载：那是上次安装/运行留下的陈旧令牌，不能当进度条看。',
@@ -158,7 +158,7 @@ function zoteroInstallManualLines(snapshot) {
     `  安装（Zotero 必须先完全退出）：${runInstaller} --download`,
     `  验证（Zotero 启动 15–20 秒后）：${runInstaller} --check`,
     installer ? `脚本绝对路径：${installer}` : '（当前插件是旧版本，没带这个脚本——按下一条的镜像顺序下载它）',
-    '- 安装器退出码：0 成功 / 2 Zotero 还在跑（按它打印的方式温和退出，Windows 是 taskkill /IM zotero.exe，不带 /F）/ 3 --check 发现没装好 / 1 出错。',
+    '- 安装器退出码：0 成功 / 2 Zotero 还在跑（按它打印的 quit 提示温和退出，各平台命令不同：Windows 是 taskkill /IM zotero.exe 不带 /F、macOS 是 osascript、Linux 是 pkill -TERM zotero）/ 3 --check 发现没装好 / 1 出错。',
     '- 本机没有这个脚本时，按此顺序取（**镜像优先，别死磕 GitHub 直连**，实测直连 8s、镜像 2s）：脚本地址 https://raw.githubusercontent.com/Masterchiefm/dsh-in-zotero/main/dsh-plugin/scripts/install-to-zotero.mjs，依次尝试前缀 https://gh-proxy.com/ → https://ghfast.top/ → https://ghproxy.net/ 拼在完整 URL 前；都失败再 git clone https://github.com/Masterchiefm/dsh-in-zotero（仓库内同一路径）。脚本自己下载 xpi 时也按 gh-proxy.com → ghfast.top → ghproxy.net → GitHub 的顺序。',
     '- 只拿到 xpi、脚本实在用不了时才手工装：拷到 <profile>/extensions/dsh-in-zotero@dsh.local.xpi **并且**把记录写进 extensions.json（照抄该文件里已有插件的条目结构，改 id/version/path/rootURI、active:true、location:"app-profile"；先备份）。不知道怎么写就让用户走 UI：Zotero → 工具 → 插件 → 右上角齿轮 → Install Plugin From File…。',
     '排障（按现象对因，不要盲目重启）：404 且 --check 显示 registered NO → 插件没登记（只拷了文件/装错 profile）；404 但 registered 有版本 → Zotero 没重启（extensions.json 只在启动时读）；403 → 令牌过期，重启 Zotero 即可；连不上 → Zotero 没开或本地 HTTP 服务器被关（Zotero 设置 → 高级，或插件设置面板的一键启用）。',
@@ -241,7 +241,7 @@ export function wishTaskMessage() {
     '【流程】',
     '1. 问清需求：新功能要说清预期行为与触发入口；bug 要复现步骤、现象与期望。信息不足就继续追问，不要臆测。',
     '2. 需求明确后：把仓库克隆到当前工作目录的子目录（git clone https://github.com/Masterchiefm/dsh-in-zotero），先读 AGENTS.md 再定位并实现改动；改动保持保守，贴合仓库既有风格。',
-    '3. 完成后自检（node scripts/check.mjs）、npm run build 打包新 xpi，并向用户汇报：改了什么、涉及哪些文件、如何验证。**安装新 xpi 与重启 Zotero 必须由用户手动完成**——你正运行在这台 Zotero 里，任何 taskkill/退出/重启 Zotero 或杀 sidecar/引擎进程的动作都是亲手杀死自己的运行环境（会话被腰斩、对话占用卡死、僵尸进程堆积，0.1.27 曾实弹发生）。给用户写清手动步骤：完全关闭 Zotero → 把仓库根的 dsh-in-zotero.xpi 复制到 profile 的 extensions\\dsh-in-zotero@dsh.local.xpi → 把 extensions.json 里 dsh-in-zotero@dsh.local 的 version 改成与 manifest 一致 → 重新打开 Zotero。等用户确认重启完成后才继续实机验证。',
+    '3. 完成后自检（node scripts/check.mjs）、npm run build 打包新 xpi，并向用户汇报：改了什么、涉及哪些文件、如何验证。**安装新 xpi 与重启 Zotero 必须由用户手动完成**——你正运行在这台 Zotero 里，任何 taskkill/退出/重启 Zotero 或杀 sidecar/引擎进程的动作都是亲手杀死自己的运行环境（会话被腰斩、对话占用卡死、僵尸进程堆积，0.1.27 曾实弹发生）。给用户写清手动步骤：完全关闭 Zotero → 把仓库根的 dsh-in-zotero.xpi 复制到 profile 的 extensions/dsh-in-zotero@dsh.local.xpi → 把 extensions.json 里 dsh-in-zotero@dsh.local 的 version 改成与 manifest 一致 → 重新打开 Zotero。等用户确认重启完成后才继续实机验证。',
     '4. 用户认可改动后，**询问用户要不要把这个改动作为 Pull Request 提交到仓库**（https://github.com/Masterchiefm/dsh-in-zotero）：愿意就协助走 fork → 分支 → 提交 → PR 的流程（有 gh CLI 或用户 token 时可直接代办），不愿意就提供 patch 文件或改动说明供其自行处理，不要纠缠。',
   ].join('\n')
 }

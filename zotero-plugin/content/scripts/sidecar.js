@@ -15,6 +15,7 @@ DSH.Sidecar = (() => {
 		'client.js',
 		'src/version.js',
 		'src/connection.js',
+		'src/platform.js',
 		'src/zoteroClient.js',
 		'src/metadata.js',
 		'src/prompts.js',
@@ -185,17 +186,27 @@ DSH.Sidecar = (() => {
 		return scanned;
 	}
 
+	/** The dsh desktop app's binary name on this platform. Windows is the NSIS
+	 * install; macOS the Electron binary inside the .app bundle; Linux the
+	 * lowercase deb/AppImage binary name (a Linux desktop release may not exist
+	 * at all — detection then simply matches nothing and the auto chain falls
+	 * through to bundled/attach, but the probes must never throw). */
+	function desktopBinaryName() {
+		return Zotero.isWin ? 'DeepSeek Harness.exe' : Zotero.isMac ? 'DeepSeek Harness' : 'deepseek-harness';
+	}
+
 	/** Locate the installed dsh desktop app (DeepSeek Harness). Candidates, in
 	 * order: the user-specified desktop dir (pref desktopDir — the manual
 	 * fallback for installs no detection can see), the per-user install dir,
 	 * %ProgramFiles%, registry uninstall entries (matched loosely on "deepseek"
 	 * and also deriving a dir from UninstallString — covers custom installs),
-	 * and PATH on Windows; /Applications on macOS. Returns { exe, dir, origin }
+	 * and PATH on Windows; /Applications on macOS; /opt + PATH on Linux.
+	 * Returns { exe, dir, origin }
 	 * or null; the candidate list is kept in lastDetect for debug.detect. */
 	let lastDetect = null;
 
 	async function findDesktopInstall() {
-		const exeName = 'DeepSeek Harness.exe';
+		const exeName = desktopBinaryName();
 		const candidates = [];
 		// Manual override first — a user who pointed us at the dir wins over
 		// anything automatic.
@@ -240,8 +251,29 @@ DSH.Sidecar = (() => {
 			}
 			catch (e) { /* not on PATH */ }
 		}
+		else if (Zotero.isMac) {
+			candidates.push({ path: DSH.Util.joinPath('/Applications', 'DeepSeek Harness.app', 'Contents', 'MacOS', exeName), origin: 'default' });
+		}
 		else {
-			candidates.push({ path: '/Applications/DeepSeek Harness.app/Contents/MacOS/DeepSeek Harness', origin: 'default' });
+			// Linux: scan /opt and friends for a "DeepSeek Harness*" install dir
+			// (electron-builder deb/rpm layouts), then PATH for a portable
+			// binary. No Linux desktop release is confirmed to exist — matching
+			// nothing is fine, the auto chain falls through to bundled/attach.
+			for (const base of ['/opt', '/usr/local', DSH.Util.homeDir()]) {
+				try {
+					for (const entry of await IOUtils.getChildren(base, { kind: 'directory' })) {
+						if (/^deepseek/i.test(PathUtils.filename(entry))) {
+							candidates.push({ path: DSH.Util.joinPath(entry, exeName), origin: 'default' });
+						}
+					}
+				}
+				catch (e) { /* base dir absent */ }
+			}
+			try {
+				const onPath = await Subprocess.pathSearch(exeName);
+				if (onPath) candidates.push({ path: onPath, origin: 'path' });
+			}
+			catch (e) { /* not on PATH */ }
 		}
 		const seen = new Set();
 		const ordered = [];
@@ -401,10 +433,11 @@ DSH.Sidecar = (() => {
 	}
 
 	/** Enumerate the dsh desktop's managed runtime tool dirs:
-	 * ~/.dsh/dsh-runtimes/<name>/dependencies/<tool>… (node, pnpm, python). */
+	 * ~/.dsh/dsh-runtimes/<name>/dependencies/<tool>… (node, pnpm, python).
+	 * The layout is platform-shared (the desktop builds it everywhere); only
+	 * the binary leaf names differ, and callers pass those per platform. */
 	async function runtimeToolPaths(tool, leaf) {
 		const out = [];
-		if (!Zotero.isWin) return out;
 		try {
 			const runtimes = DSH.Util.joinPath(dshHome(), 'dsh-runtimes');
 			for (const entry of await IOUtils.getChildren(runtimes)) {
@@ -435,10 +468,10 @@ DSH.Sidecar = (() => {
 		// The dsh desktop's managed runtime ships a full node (no npm — its
 		// toolchain is pnpm) under ~/.dsh/dsh-runtimes; good enough to RUN dsh
 		// on machines with no system Node at all.
-		for (const managed of await runtimeToolPaths('node', ['bin', 'node.exe'])) {
+		for (const managed of await runtimeToolPaths('node', ['bin', Zotero.isWin ? 'node.exe' : 'node'])) {
 			return managed;
 		}
-		throw new Error('找不到 Node.js（dsh 需要 Node ≥ 24.9）。请在关于插件设置中填写 node.exe 路径，或安装 Node.js。');
+		throw new Error('找不到 Node.js（dsh 需要 Node ≥ 24.9）。请在设置中填写 Node 可执行文件路径，或安装 Node.js。');
 	}
 
 	// --- seeding ----------------------------------------------------------------
@@ -599,7 +632,7 @@ DSH.Sidecar = (() => {
 		// Sibling of the managed node first (<runtime>/dependencies/pnpm),
 		// then any runtime's pnpm.
 		try {
-			// node.exe lives at <runtime>/dependencies/node/bin/node.exe — three
+			// node lives at <runtime>/dependencies/node/bin/node(.exe) — three
 			// levels up is the shared dependencies dir.
 			const deps = PathUtils.parent(PathUtils.parent(PathUtils.parent(node)));
 			const sibling = DSH.Util.joinPath(deps, 'pnpm', 'pnpm.cjs');
@@ -609,7 +642,7 @@ DSH.Sidecar = (() => {
 		for (const pnpm of await runtimeToolPaths('pnpm', ['pnpm.cjs'])) {
 			return { tool: 'pnpm', cli: pnpm };
 		}
-		throw new Error(`找不到 npm（${npmCli}）或 pnpm。请安装完整版 Node.js（自带 npm），或在设置中指定本机 node.exe 路径。`);
+		throw new Error(`找不到 npm（${npmCli}）或 pnpm。请安装完整版 Node.js（自带 npm），或在设置中指定本机 Node 可执行文件路径。`);
 	}
 
 	/** Zotero's HTTP server port. `Zotero.Server.port` is a getter that
@@ -801,11 +834,11 @@ DSH.Sidecar = (() => {
 		try {
 			await Zotero.Promise.delay(300); // let the source-choice modal fully close
 			log('pickDesktopDir: opening folder picker');
-			const dir = await pickFolder(win, '选择 dsh 桌面版安装目录（含 DeepSeek Harness.exe 的目录）');
+			const dir = await pickFolder(win, '选择 dsh 桌面版安装目录（含 DeepSeek Harness 主程序的目录）');
 			if (!dir) { log('pickDesktopDir: cancelled'); return null; }
-			const exe = DSH.Util.joinPath(dir, 'DeepSeek Harness.exe');
+			const exe = DSH.Util.joinPath(dir, desktopBinaryName());
 			if (!(await DSH.Util.pathExists(exe))) {
-				toast('DSH', `所选目录里没有 DeepSeek Harness.exe：${dir}`);
+				toast('DSH', `所选目录里没有 DeepSeek Harness 主程序（${desktopBinaryName()}）：${dir}`);
 				return null;
 			}
 			DSH.Util.prefSet('desktopDir', dir);

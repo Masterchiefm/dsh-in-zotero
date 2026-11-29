@@ -18,6 +18,7 @@ import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
+import { wslZoteroHomes } from './platform.js'
 
 const TOKEN_HEADER = 'x-dsh-in-zotero-token'
 const DEFAULT_PORT = 23119
@@ -52,12 +53,28 @@ function installerPath() {
 export function zoteroProfilesDirs(env = process.env) {
 	const dirs = []
 	if (env.ZOTERO_PROFILES_DIR) dirs.push(env.ZOTERO_PROFILES_DIR) // test hook / power users
-	if (env.APPDATA) dirs.push(path.join(env.APPDATA, 'Zotero', 'Zotero', 'Profiles'))
+	if (process.platform === 'win32' && env.APPDATA) {
+		dirs.push(path.join(env.APPDATA, 'Zotero', 'Zotero', 'Profiles'))
+	}
 	if (process.platform === 'darwin') {
 		dirs.push(path.join(os.homedir(), 'Library', 'Application Support', 'Zotero', 'Profiles'))
 	}
 	if (process.platform === 'linux') {
+		// Linux layout quirk (measured on Zotero 10.0.8, WSL Ubuntu 22.04):
+		// profiles sit DIRECTLY under ~/.zotero/zotero (profiles.ini included)
+		// — there is no Profiles level like on Windows. Push both shapes; the
+		// scan below skips dirs without tokened profiles, so the absent shape
+		// costs one failed readdir. The flat level is what the installer's
+		// zoteroHomes() resolves profiles.ini against.
+		dirs.push(path.join(os.homedir(), '.zotero', 'zotero'))
 		dirs.push(path.join(os.homedir(), '.zotero', 'zotero', 'Profiles'))
+		// WSL boundary: the user's Zotero may be the Windows install — mirrored
+		// networking reaches 127.0.0.1 across the boundary and the profile files
+		// (bridge-token, prefs.js) are readable through /mnt/c. Same candidates
+		// as the installer's zoteroHomes() WSL branch (src/platform.js).
+		for (const home of wslZoteroHomes()) {
+			dirs.push(path.join(home, 'Profiles'))
+		}
 	}
 	const out = []
 	for (const dir of dirs) {

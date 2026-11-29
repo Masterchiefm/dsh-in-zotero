@@ -53,7 +53,7 @@ async function main() {
 	// already exist from the plugin's own runs — refresh the plugin payload).
 	const profileDir = path.join(HOME, 'profiles', PROFILE)
 	const bridgeDir = path.join(profileDir, 'node_modules', 'dsh-in-zotero')
-	for (const rel of ['package.json', 'cordis.patch.yml', 'index.js', 'client.js', 'src/version.js', 'src/connection.js', 'src/zoteroClient.js', 'src/metadata.js', 'src/prompts.js', 'src/sessions.js', 'src/translate.js', 'src/tools.js']) {
+	for (const rel of ['package.json', 'cordis.patch.yml', 'index.js', 'client.js', 'src/version.js', 'src/connection.js', 'src/platform.js', 'src/zoteroClient.js', 'src/metadata.js', 'src/prompts.js', 'src/sessions.js', 'src/translate.js', 'src/tools.js']) {
 		fs.mkdirSync(path.dirname(path.join(bridgeDir, rel)), { recursive: true })
 		fs.copyFileSync(path.join(ROOT, 'dsh-plugin', rel), path.join(bridgeDir, rel))
 	}

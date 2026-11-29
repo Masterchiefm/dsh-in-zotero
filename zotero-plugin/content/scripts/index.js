@@ -519,7 +519,7 @@ Zotero.DSHinZotero = {
 					);
 				}
 				catch (e) {
-					DSH.Util.log('token file write failed', e);
+					DSH.Util.log('token file write failed', `${e?.name ?? '?'}: ${e?.message ?? e}`, (e?.stack ?? '').split('\n').slice(0, 3).join(' | '));
 				}
 			})();
 		},
