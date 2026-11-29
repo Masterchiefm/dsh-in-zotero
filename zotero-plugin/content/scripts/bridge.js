@@ -1651,7 +1651,7 @@ DSH.Bridge = (() => {
 		return [
 			'完全退出 WPS（关掉所有 WPS 窗口），然后重新打开',
 			changed ? '打开文档时 WPS 会弹一次「加载项“zotero-in-wps”首次加载，是否信任？」（升级后是「已经被修改，是否继续加载？」）——点「确定」' : null,
-			'在 WPS 文字里打开一个文档，功能区里会出现「Zotero」选项卡：添加/编辑引文、添加/编辑参考文献列表、文档首选项、刷新等',
+			'在 WPS 文字里打开一个文档，功能区里会出现「zotero citation in WPS」选项卡：添加/编辑引文、添加/编辑参考文献列表、插入笔记、插入批注、文档首选项、刷新等',
 			'插引文时弹出的选择窗口属于 Zotero，操作期间保持 Zotero 在运行',
 		].filter(Boolean);
 	}
@@ -1674,7 +1674,7 @@ DSH.Bridge = (() => {
 
 	async function opWpsUninstall() {
 		const result = await DSH.WPS.uninstall();
-		result.nextSteps = ['重启 WPS 后「Zotero」选项卡消失'];
+		result.nextSteps = ['重启 WPS 后「zotero citation in WPS」选项卡消失'];
 		return result;
 	}
 

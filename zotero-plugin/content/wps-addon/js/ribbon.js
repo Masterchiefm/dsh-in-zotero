@@ -1,4 +1,4 @@
-// Zotero in WPS 加载项 — 功能区（「Zotero」选项卡）入口。
+// Zotero in WPS 加载项 — 功能区（「zotero citation in WPS」选项卡）入口。
 //
 // 按钮与 Word 版 Zotero 选项卡一一对应。所有点击都交给 ZW.Protocol.run：它异步
 // 等待 Zotero（引文选择、文档首选项都是 Zotero 自己的窗口），期间 WPS 保持响应。

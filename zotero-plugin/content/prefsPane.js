@@ -553,10 +553,10 @@
 		uninstallBtn?.addEventListener('command', () => {
 			if (typeof api()?.wpsUninstall !== 'function' || uninstallBtn.disabled) return;
 			const ok = Services.prompt.confirm(window, '卸载 WPS 引用加载项',
-				'将移除为 WPS 文字安装的 Zotero 引用加载项（「Zotero」选项卡）。\n\n文档里已经插入的引文不受影响。继续？');
+				'将移除为 WPS 文字安装的 Zotero 引用加载项（「zotero citation in WPS」选项卡）。\n\n文档里已经插入的引文不受影响。继续？');
 			if (!ok) return;
 			void Promise.resolve(api().wpsUninstall())
-				.then((r) => { showResult(r?.message ?? '已卸载。重启 WPS 后「Zotero」选项卡消失。'); })
+				.then((r) => { showResult(r?.message ?? '已卸载。重启 WPS 后「zotero citation in WPS」选项卡消失。'); })
 				.catch((e) => showResult(`卸载失败：${e?.message ?? e}`))
 				.finally(() => refresh());
 		});
