@@ -46,7 +46,9 @@ const onDisk = (() => {
 		if (entry.isDirectory()) return walk(path.join(dir, entry.name), rel)
 		return [rel]
 	})
-	return walk(DSH).filter(rel => !rel.startsWith('node_modules'))
+	// README.md is npm-facing metadata (shipped in the npm tarball only) —
+	// not runtime payload, so it is exempt from the payload drift check.
+	return walk(DSH).filter(rel => !rel.startsWith('node_modules') && rel !== 'README.md')
 })()
 const missing = manifest.filter(rel => !onDisk.includes(rel))
 const extra = onDisk.filter(rel => !manifest.includes(rel))
