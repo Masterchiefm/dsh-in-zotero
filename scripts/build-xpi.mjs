@@ -34,6 +34,7 @@ const PAYLOAD = [
 	'src/word/htmlruns.js',
 	'src/word/docx.js',
 	'src/word/index.js',
+	'scripts/install-to-zotero.mjs',
 ]
 
 const sidecarSource = fs.readFileSync(path.join(PLUGIN, 'content', 'scripts', 'sidecar.js'), 'utf8')

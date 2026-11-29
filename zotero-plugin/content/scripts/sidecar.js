@@ -26,6 +26,7 @@ DSH.Sidecar = (() => {
 		'src/word/htmlruns.js',
 		'src/word/docx.js',
 		'src/word/index.js',
+		'scripts/install-to-zotero.mjs',
 	];
 
 	ChromeUtils.defineESModuleGetters(globalThis, {

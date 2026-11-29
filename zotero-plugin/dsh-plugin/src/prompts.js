@@ -129,9 +129,12 @@ export function standaloneGuidance(snapshot) {
 }
 
 /** The self-contained playbook for installing the Zotero-side plugin from a
- * standalone dsh (GitHub release download with mirror fallbacks, profile
- * discovery, sideload install, verification — clone-and-build as the last
- * resort). Rendered into the standalone guidance while disconnected. */
+ * standalone dsh. Everything goes through the bundled installer
+ * (scripts/install-to-zotero.mjs), because a bare xpi copy is a no-op on
+ * Zotero 10: the add-on manager never adopts an .xpi that merely appears in
+ * <profile>/extensions/ — extensions.json must carry the record, and a stale
+ * bridge-token file otherwise makes the failure look like progress.
+ * Rendered into the standalone guidance while disconnected. */
 function zoteroInstallManualLines(snapshot) {
   const state = String(snapshot?.state ?? 'no-zotero')
   const stateText = state === 'no-bridge'
@@ -139,14 +142,27 @@ function zoteroInstallManualLines(snapshot) {
     : state === 'bad-token'
       ? 'Zotero 与插件都在运行，但桥接令牌已过期——请用户重启 Zotero 后重试'
       : 'Zotero 未运行（或其本地 HTTP 服务器未开启）——先唤醒它'
+  const installer = snapshot?.installerPath ?? null
+  const runInstaller = installer
+    ? `node "${installer}"`
+    : 'node "<本插件目录>/scripts/install-to-zotero.mjs"'
   return [
     '【Zotero 插件自动安装手册】（连接成功后本手册自动消失）',
     `当前状态判定：${stateText}。可随时用 zotero_status 工具复核。`,
-    '1. 唤醒 Zotero（仅当未运行）：Windows 依次试 C:\\Program Files\\Zotero\\zotero.exe、C:\\Program Files (x86)\\Zotero\\zotero.exe，找不到就查注册表 HKLM\\SOFTWARE\\Microsoft\\Windows\\CurrentVersion\\Uninstall\\Zotero 的 InstallLocation；macOS 用 open -a Zotero；Linux 直接 zotero。启动后等 10-15 秒再 zotero_status。',
-    '2. 下载 Zotero 插件 xpi：GET https://api.github.com/repos/Masterchiefm/dsh-in-zotero/releases/latest，从 assets 里取形如 dsh-in-zotero-<版本>.xpi 的 browser_download_url 并下载；直连失败或太慢时，在下载 URL 前依次拼 https://ghfast.top/ 与 https://gh-proxy.com/ 前缀重试；全部失败则 git clone https://github.com/Masterchiefm/dsh-in-zotero（同样可用上述镜像前缀代理仓库地址），在仓库根执行 node scripts/check.mjs && node scripts/build-xpi.mjs 从源码构建 dsh-in-zotero.xpi（纯 Node 内置依赖，无需 npm install）。除非构建失败需要排障，否则不要改源码；确要修改，改完必须构建出完整 xpi 再装。',
-    '3. 安装 xpi：Zotero 正在运行时，最可靠的方式是引导用户走 UI（Zotero → 工具 → 插件 → 右上角齿轮 → Install Plugin From File…，把 xpi 的完整路径给用户）；征得用户同意后也可代为温和退出 Zotero（Windows：taskkill /IM zotero.exe，不带 /F）再走文件式安装。Zotero 未运行时直接文件式安装：读 profiles.ini 找默认 profile（Windows %APPDATA%\\Zotero\\Zotero\\profiles.ini、macOS ~/Library/Application Support/Zotero/profiles.ini、Linux ~/.zotero/zotero/profiles.ini，取 [Profile*] 段中 Default=1 的 Path），把 xpi 复制为 <该 profile>/extensions/dsh-in-zotero@dsh.local.xpi，然后启动 Zotero。',
-    '4. 验证：反复调用 zotero_status 直到它返回文库概况（Zotero 启动后才写出令牌文件 <profile>/dsh-in-zotero/bridge-token，最多等 60 秒）。文件式安装的插件可能处于「待启用」状态——一直连不上就请用户在 工具 → 插件 里确认 dsh-in-zotero 已启用，再验证一轮。',
-    '5. 红线：绝不读写 zotero.sqlite；除第 3 步说明的退出操作外绝不杀掉/重启 Zotero；xpi 只从本仓库 Release 或本仓库源码构建获取，不装来路不明的包。',
+    '启动/唤醒 Zotero（安装时则相反，必须先完全退出）：Windows 依次试 C:\\Program Files\\Zotero\\zotero.exe、C:\\Program Files (x86)\\Zotero\\zotero.exe，找不到就查注册表 HKLM\\SOFTWARE\\Microsoft\\Windows\\CurrentVersion\\Uninstall\\Zotero 的 InstallLocation；macOS `open -a Zotero`；Linux `zotero`。启动后等 15–20 秒再验证。',
+    '⚠️ 三条判据（0.1.32 及以前的手册就是栽在这里，别再踩）：',
+    '- 把 xpi 拷进 <profile>/extensions/ 在 Zotero 10 上**等于没装**：插件管理器不再扫描该目录，extensions.json 没有记录 → 插件不加载 → /dsh-bridge/* 永远 404。只拷文件、反复重启 Zotero 是纯粹的空转。',
+    '- <profile>/dsh-in-zotero/bridge-token 存在 **≠** 插件已加载：那是上次安装/运行留下的陈旧令牌，不能当进度条看。',
+    '- 安装成功的唯一判据：zotero_status 返回文库概况（等价于 POST /dsh-bridge/ping 返回 200 {"ok":true}）。',
+    '安装与验证都用随插件一起装在你 dsh 里的安装器（零依赖，下载+注册+校验一把做完）：',
+    `  安装（Zotero 必须先完全退出）：${runInstaller} --download`,
+    `  验证（Zotero 启动 15–20 秒后）：${runInstaller} --check`,
+    installer ? `脚本绝对路径：${installer}` : '（当前插件是旧版本，没带这个脚本——按下一条的镜像顺序下载它）',
+    '- 安装器退出码：0 成功 / 2 Zotero 还在跑（按它打印的方式温和退出，Windows 是 taskkill /IM zotero.exe，不带 /F）/ 3 --check 发现没装好 / 1 出错。',
+    '- 本机没有这个脚本时，按此顺序取（**镜像优先，别死磕 GitHub 直连**，实测直连 8s、镜像 2s）：脚本地址 https://raw.githubusercontent.com/Masterchiefm/dsh-in-zotero/main/dsh-plugin/scripts/install-to-zotero.mjs，依次尝试前缀 https://gh-proxy.com/ → https://ghfast.top/ → https://ghproxy.net/ 拼在完整 URL 前；都失败再 git clone https://github.com/Masterchiefm/dsh-in-zotero（仓库内同一路径）。脚本自己下载 xpi 时也按 gh-proxy.com → ghfast.top → ghproxy.net → GitHub 的顺序。',
+    '- 只拿到 xpi、脚本实在用不了时才手工装：拷到 <profile>/extensions/dsh-in-zotero@dsh.local.xpi **并且**把记录写进 extensions.json（照抄该文件里已有插件的条目结构，改 id/version/path/rootURI、active:true、location:"app-profile"；先备份）。不知道怎么写就让用户走 UI：Zotero → 工具 → 插件 → 右上角齿轮 → Install Plugin From File…。',
+    '排障（按现象对因，不要盲目重启）：404 且 --check 显示 registered NO → 插件没登记（只拷了文件/装错 profile）；404 但 registered 有版本 → Zotero 没重启（extensions.json 只在启动时读）；403 → 令牌过期，重启 Zotero 即可；连不上 → Zotero 没开或本地 HTTP 服务器被关（Zotero 设置 → 高级，或插件设置面板的一键启用）。',
+    '红线：绝不读写 zotero.sqlite；除安装器明确提示的退出操作外绝不杀掉/重启 Zotero；xpi 只从本仓库 Release 或本仓库源码构建获取，不装来路不明的包。',
   ]
 }
 

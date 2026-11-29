@@ -1,8 +1,10 @@
 // dsh-in-zotero — weekly update checker. Once a week (and ~90s after
 // startup, so it never competes with boot) it asks GitHub for the latest
-// release and, when a newer version exists, downloads the .xpi — GitHub
-// first, then public CDN mirrors (GitHub is slow or blocked on some
-// networks) — and installs it through Zotero's own addon installer.
+// release and, when a newer version exists, downloads the .xpi — public CDN
+// mirrors first, GitHub last (measured 2026-11: a release asset came from
+// gh-proxy.com in ~1.9s and ghfast.top in ~2.9s, while github.com direct took
+// ~7.8s and is outright blocked on some networks) — and installs it through
+// Zotero's own addon installer.
 
 DSH.Update = (() => {
 	const { log, toast } = DSH.Util;
@@ -15,13 +17,15 @@ DSH.Update = (() => {
 
 	// Download sources, tried in order. The CDN entries are ghproxy-style
 	// mirrors that prefix the GitHub URL — they come and go, so failures just
-	// fall through to the next source.
+	// fall through to the next source. Mirrors first: on a blocked/throttled
+	// network the direct URL is the slowest path, not the fastest.
 	const downloadUrls = (version, file) => {
 		const direct = `https://github.com/${REPO}/releases/download/v${version}/${file}`;
 		return [
-			direct,
-			`https://ghfast.top/${direct}`,
 			`https://gh-proxy.com/${direct}`,
+			`https://ghfast.top/${direct}`,
+			`https://ghproxy.net/${direct}`,
+			direct,
 		];
 	};
 

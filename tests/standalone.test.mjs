@@ -165,8 +165,25 @@ async function main() {
 	const prompts = await import(pathToFileURL(path.join(PAYLOAD, 'src', 'prompts.js')).href)
 	const disconnected = prompts.standaloneGuidance(snapOffline)
 	check('standaloneGuidance (disconnected) carries the install manual',
-		disconnected.includes('【Zotero 插件自动安装手册】') && disconnected.includes('releases/latest')
-		&& disconnected.includes('dsh-in-zotero@dsh.local.xpi'))
+		disconnected.includes('【Zotero 插件自动安装手册】')
+		&& disconnected.includes('install-to-zotero.mjs')
+		&& disconnected.includes('--download')
+		&& disconnected.includes('--check'))
+	// The manual exists to prevent the 0.1.32 failure mode: a bare xpi copy is a
+	// no-op on Zotero 10 (extensions.json is what loads the plugin) and a stale
+	// bridge-token is not progress.
+	check('install manual names the Zotero 10 registration trap and the stale token',
+		/extensions\.json/.test(disconnected)
+		&& disconnected.includes('dsh-in-zotero@dsh.local.xpi')
+		&& /bridge-token/.test(disconnected)
+		&& /404/.test(disconnected))
+	check('install manual prefers mirrors over GitHub direct',
+		disconnected.includes('gh-proxy.com') && disconnected.includes('ghfast.top')
+		&& disconnected.includes('ghproxy.net')
+		&& disconnected.indexOf('gh-proxy.com') < disconnected.indexOf('git clone'))
+	const withInstaller = prompts.standaloneGuidance({ connected: false, state: 'no-bridge', port: 23119, installerPath: 'C:\\payload\\scripts\\install-to-zotero.mjs' })
+	check('install manual uses the snapshot installer path when present',
+		withInstaller.includes('C:\\payload\\scripts\\install-to-zotero.mjs'))
 	const connectedGuidance = prompts.standaloneGuidance({ connected: true, state: 'connected', port: 23119, detail: '已连接 Zotero（127.0.0.1:23119，Zotero 10）' })
 	check('standaloneGuidance (connected) has rules but no manual',
 		connectedGuidance.includes('zotero_*') && !connectedGuidance.includes('【Zotero 插件自动安装手册】'))

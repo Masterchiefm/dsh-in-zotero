@@ -1,6 +1,6 @@
 {
   "name": "dsh-in-zotero",
-  "version": "0.1.32",
+  "version": "0.1.33",
   "license": "MIT",
   "description": "DeepSeek Harness bridge for Zotero: zotero_* agent tools over Zotero's own HTTP APIs, streaming translation, and session management for the dsh-in-zotero plugin.",
   "type": "module",
@@ -31,8 +31,12 @@
     "index.js",
     "client.js",
     "cordis.patch.yml",
-    "src"
+    "src",
+    "scripts"
   ],
+  "bin": {
+    "dsh-in-zotero-install": "./scripts/install-to-zotero.mjs"
+  },
   "publishConfig": {
     "access": "public"
   },

@@ -15,6 +15,8 @@ const groups = [
 		path.join(ROOT, 'scripts', 'build-xpi.mjs'),
 		path.join(ROOT, 'scripts', 'install-runtime.mjs'),
 		path.join(ROOT, 'scripts', 'check.mjs'),
+		path.join(ROOT, 'dsh-plugin', 'scripts', 'install-to-zotero.mjs'),
+		path.join(ROOT, 'tests', 'install-to-zotero.test.mjs'),
 		path.join(ROOT, 'tests', 'wps.test.mjs'),
 		path.join(ROOT, 'tests', 'word.test.mjs'),
 	] },

@@ -17,6 +17,7 @@
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
+import { fileURLToPath } from 'node:url'
 
 const TOKEN_HEADER = 'x-dsh-in-zotero-token'
 const DEFAULT_PORT = 23119
@@ -24,6 +25,23 @@ const DEFAULT_PORT = 23119
 // range when the preferred port is taken — see zotero-plugin's enableHttpServer).
 const PORT_RANGE = Array.from({ length: 13 }, (_, i) => DEFAULT_PORT + i)
 const PROBE_TIMEOUT_MS = 2500
+
+/** Absolute path of the installer that ships INSIDE this payload. A dsh whose
+ * plugin is installed already has it on disk, so a disconnected agent can
+ * install the Zotero side without downloading anything but the xpi itself
+ * (--download does even that). Older payloads simply lack the file. */
+export const INSTALLER_PATH = path.join(
+	path.dirname(path.dirname(fileURLToPath(import.meta.url))),
+	'scripts', 'install-to-zotero.mjs',
+)
+
+/** The installer as the snapshot exposes it: only when it really exists. */
+function installerPath() {
+	try {
+		return fs.statSync(INSTALLER_PATH).isFile() ? INSTALLER_PATH : null
+	}
+	catch { return null }
+}
 
 /**
  * Directories that may contain Zotero profiles (each profile dir holds
@@ -237,6 +255,7 @@ export function createConnection(options = {}) {
 			profileDir: result.profileDir ?? null,
 			pluginVersion: connected ? String(result.info?.version ?? '') : '',
 			zoteroVersion: connected ? String(result.info?.zoteroVersion ?? '') : '',
+			installerPath: connected ? null : installerPath(),
 			detail: connected
 				? `已连接 Zotero（127.0.0.1:${result.port}${result.info?.zoteroVersion ? `，Zotero ${result.info.zoteroVersion}` : ''}）`
 				: describe(result.state, result.port),
@@ -273,6 +292,7 @@ export function createConnection(options = {}) {
 				profileDir: null,
 				pluginVersion: '',
 				zoteroVersion: '',
+				installerPath: installerPath(),
 				detail: `Zotero 连接探测失败：${error?.message ?? error}`,
 			}
 			cache = { at: Date.now(), snapshot }

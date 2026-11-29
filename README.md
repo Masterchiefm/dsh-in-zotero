@@ -17,23 +17,24 @@
 
 ### 方式二：dsh 优先，让 dsh 的 AI 替你把两边都装好
 
-在 dsh（桌面版或 npm 版）里新建对话，粘贴下面这段提示词，agent 会自行完成两侧的下载与安装（网络不畅时它会自行尝试代理或加速镜像；任一步失败它会按 GitHub → 镜像 → 克隆源码构建逐级回退）：
+在 dsh（桌面版或 npm 版）里新建对话，粘贴下面这段提示词，agent 会自行完成两侧的下载与安装（下载一律**镜像优先**：gh-proxy.com → ghfast.top → ghproxy.net → GitHub，直连只作最后兜底；仍不行再克隆源码构建）：
 
    ```text
    请全程自动为我安装 Zotero 插件 dsh-in-zotero，并把它配套的 dsh 连接插件装进我的 dsh，不要把安装步骤留给我：
-   1) 克隆 https://github.com/Masterchiefm/dsh-in-zotero（GitHub 直连失败或太慢时，自行尝试系统代理，或在地址前拼接
-      https://ghfast.top/ 或 https://gh-proxy.com/ 前缀重试）。
+   1) 克隆 https://github.com/Masterchiefm/dsh-in-zotero（GitHub 直连失败或太慢时，在地址前拼
+      https://gh-proxy.com/ 或 https://ghfast.top/ 前缀重试）。
    2) 把仓库里的 dsh-plugin 文件夹整体复制为我的 dsh profile 下的 node_modules\dsh-in-zotero（profile 取
       %USERPROFILE%\.dsh\profiles\desktop 或 ...\web 中已存在的一个），并在该 profile 的 package.json 的
       dsh.profile.bundles 数组末尾加入 "dsh-in-zotero"（保持文件其他内容不变）。
-   3) 从 https://github.com/Masterchiefm/dsh-in-zotero/releases/latest 下载最新的 dsh-in-zotero-<版本号>.xpi；
-      从 profiles.ini 找到我的 Zotero 默认 profile（Windows 通常在 %APPDATA%\Zotero\Zotero\Profiles，
-      macOS/Linux 在 ~/Library/Application Support/Zotero/Profiles 或 ~/.zotero/zotero）。
-   4) 若 Zotero 正在运行，先帮我温和退出它（taskkill /IM zotero.exe，不带 /F）；把下载的 xpi 复制为该 profile 下
-      extensions/dsh-in-zotero@dsh.local.xpi，然后启动 Zotero，确认插件管理器里出现 dsh-in-zotero（侧载安装可能
-      需要我在 工具→插件 里点一次启用）。
-   5) 验证：等 30-60 秒后向 http://127.0.0.1:23119/dsh-bridge/ping 发带令牌的 POST（令牌读该 profile 下
-      dsh-in-zotero\bridge-token 文件），连通后把结果告诉我。
+   3) 装 Zotero 端：运行本插件自带的安装器（它负责下载最新 xpi、把记录写进 profile 的 extensions.json、并校验连通）：
+      - 先让 Zotero 完全退出（它的 add-on 数据库只在启动时读取）
+      - `node "<你 dsh profile 里 node_modules/dsh-in-zotero/scripts/install-to-zotero.mjs>" --download`
+      - 启动 Zotero，等 20 秒后跑同一条命令加 `--check` 看 registered/bridge 两行
+   4) 下载与镜像顺序（国内网络**镜像优先**，别死磕 GitHub 直连）：gh-proxy.com → ghfast.top → ghproxy.net → github.com；
+      安装器内部已按此顺序重试，下载脚本/仓库时也请用同样顺序把前缀拼在完整 URL 前。
+   5) 验证成功的唯一判据：`--check` 显示 `bridge connected`（或带令牌 POST http://127.0.0.1:23119/dsh-bridge/ping 返回
+      200 {"ok":true}）。注意 <profile>/dsh-in-zotero/bridge-token 存在**不代表**插件已加载——陈旧令牌会骗人。
+   6) 千万不要只把 xpi 拷进 <profile>/extensions/ 就重启 Zotero：Zotero 10 不会扫描该目录，插件根本不会加载。
    注意：全程不要读写 zotero.sqlite。
    ```
 
@@ -47,6 +48,24 @@
    （国内直连 GitHub 慢时，可用任意 GitHub 加速镜像前缀拼接下载地址）
 2. 打开 Zotero → 工具 → 插件 → 右上角齿轮 → **Install Plugin From File…** → 选中下载的 `.xpi`
 3. 重启 Zotero
+
+> **为什么不能只把 xpi 丢进 `<profile>/extensions/`（0.1.33 起）**：Zotero 10 的插件管理器不再扫描该目录，只拷文件不会生成 `extensions.json` 记录，插件永远不加载、`/dsh-bridge/*` 一直 404——而已存在的 `bridge-token` 文件会让这件事看起来像「快成功了」。命令行安装请用下面这个安装器，它把记录一并写好。
+
+### 命令行安装（agent / 自动化用）
+
+插件自带零依赖安装器 `dsh-plugin/scripts/install-to-zotero.mjs`（随 npm 包与 xpi 一起分发）：
+
+```bash
+# 1) 让 Zotero 完全退出（extensions.json 只在启动时读取）
+# 2) 下载最新 xpi + 写 extensions.json 记录 + 打印下一步
+node dsh-plugin/scripts/install-to-zotero.mjs --download
+# 3) 启动 Zotero，等 20 秒，验证
+node dsh-plugin/scripts/install-to-zotero.mjs --check
+```
+
+- 退出码：`0` 成功 / `2` Zotero 还在运行（先退出）/ `3` `--check` 发现没装好 / `1` 出错
+- 下载顺序**镜像优先**：`gh-proxy.com` → `ghfast.top` → `ghproxy.net` → `github.com`；版本号先问 GitHub API，被墙就回退读 `update.json`
+- `--check` 会同时报 profile、`extensions.json` 里的版本、桥接探测结果，以及「token 文件在不在」——后者只是诊断信息，**不是**安装成功的证据
 
 **运行要求**：
 
