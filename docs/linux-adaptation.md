@@ -192,4 +192,51 @@ npm run build             # 改了 dsh-plugin/** 或 zotero-plugin/content/** �
 - dsh 会话档案的工作区键是**完整 cwd 键**（如 `--C-Users-moqiq-Documents-deepseek-harness-default-workspace--`），
   按截断名找目录会 ENOENT；多帧 zstd 解包脚本模式见 `%TEMP%\dsh-tools\unpack-session.mjs`（RFC 8878 切帧逐帧解）。
 - PowerShell `ReadAllText` 对无 BOM UTF-8 按 GBK 解码 →「宋体」显示成「瀹嬩綋」，是假乱码；判断文件真伪用字节层。
+
+---
+
+## 7. ③④⑤ 完成记录（2026-11-29 第二轮 agent）
+
+### ③ Linux 适配（全部落地，见 AGENTS.md 坑 46）
+
+- **sidecar.js**：`desktopBinaryName()` 按平台（win `DeepSeek Harness.exe` / mac `DeepSeek Harness` / linux `deepseek-harness`）；
+  `findDesktopInstall()` 补 Linux 候选（/opt、/usr/local、~ 的 `deepseek*` 目录扫描 + PATH）；`runtimeToolPaths()` 去掉
+  isWin 门控（叶子名按平台）；`nodePath()`/`packageManagerFor()`/`pickDesktopDir()` 文案中性化。
+- **wps.js 走真支持路线**（Linux jsaddons 机制经官方文档多源确认 + Tankwyn/WPS-Zotero 实战印证）：`appDataDir()` Linux
+  分支 XDG data home（`~/.local/share`）；`detectWpsLinux()` 探测 `/opt/kingsoft/wps-office/office6/wps`；注册表段只在
+  Windows 走；mac 返回 null 优雅降级；`install()` 未装提示按平台分文案。
+- **connection.js / install-to-zotero.mjs 共享 WSL 发现**（新模块 `dsh-plugin/src/platform.js`：`isWsl()` + `wslZoteroHomes()`，
+  六处清单同步——PLUGIN_FILES / build-xpi PAYLOAD / 四份测试拷贝列表）：`/mnt/c/Users/*` 候选 + mirrored 网络 ping 探针。
+  **Linux profile 布局是 flat 的**（`~/.zotero/zotero/<profile>` 直含 profiles.ini，无 Profiles 层级）——connection.js 两种形状都扫。
+- **prompts.js**：standalone 手册 Linux 启动补全（PATH/`/opt/zotero`/flatpak/snap/WSL 的 `/mnt/c` 说明）、退出提示平台中性、
+  wish 手册路径反斜杠修正。**prefsPane**：placeholder 双平台示例、文案去 `.exe`。
+- **连带修了两个实弹揪出的 bug**：`tools.js` 缺 `queryFromFileName` import（zotero_lookup 的 query 回退路径 ReferenceError，
+  refetch agent 实弹揪出）；`util.js joinPath` 把 POSIX 绝对路径拆成相对段（坑 2 修复的过度矫正，mac 同样中招——
+  症状 token 写不出/warm start 静默死，坑 46 有全程）。joinPath 失败时带段列表重抛（永久诊断行为）。
+
+### ④ WSL 实机全功能实测（Ubuntu-22.04，全部通过）
+
+1. 安装器：`node install-to-zotero.mjs --xpi`（profile 发现/profiles.ini/extensions.json 注册）一次通过。
+2. bundled：runtime 预装进 profile（install-runtime.mjs + npmmirror，654 包 1 分钟）→ spawn ready → `debug.state`
+   resolvedMode=bundled + bridgeOk=true。
+3. attach：`debug.dshinstall {install,web}` 装 web profile（物理复制 + 双注册）→ `dsh web --no-open`（3080）→
+   prefs 切 attach → `debug.state` attached=true + bridgeOk=true。
+4. 桥冒烟：ping / debug.state / collections / search / add / item / trash / word.styles（15 styles）/ word.format
+   （APA 簇码 + 空注册表 bibliographyReason 结构化报错）。
+5. **refetch 真模型两轮**：①假题名+真 DOI → identify 404 → 按 SOP 拒绝写回（守门正确）；②真题名（Jinek 2012 CRISPR，
+   10.1126/science.1225820）→ 完整写回 shortTitle（中文概括）/abstract/date 2012-08-17/pages 816-821，自建自删。
+6. **翻译流**：/connect?token 换 cookie → POST /api/zotero/translate → NDJSON（meta/answer 增量/done，DeepSeek-V4.1-Flash）。
+7. **word 写文档**：真实 `word/index.js` 代码 + 环境变量通道打活桥 → `/tmp/word-e2e-linux.docx`（APA 引文域 + 书目 1 条），
+   zip 层断言 custom.xml 根命名空间 = `custom-properties`（坑 45 回归）。
+8. **WPS**：`wps.status`（Linux 检测 `/opt/kingsoft/wps-office`）/ `wps.fix`（jsaddons 落 `~/.local/share/Kingsoft/wps/jsaddons`
+   + publish.xml，healthy）通过；**GUI 选项卡现场验证未完成**——WSLg 会话管理不稳定（RAIL 窗口随 wsl.exe 会话生死、
+   `import -window root`/`xwd -root` 在 WSLg 下挂死/超时、WPS 首启 EULA 已用 computer-use 过掉一次，之后 wpsoffice 静默死）。
+   机制层证据充分（官方文档、jsapi .so 在位、安装落位正确），留给用户在 WSLg 正常时打开一次 WPS 文字点掉信任弹窗即可。
+9. Windows 回归：离线全套（word 70/70、wps 42/42、dshinstall、sidecar、standalone、installer）全过；正在运行的
+   Windows Zotero ping 200（未重启、未触碰）。
+
+**WSL 测试环境注意事项（给下个 agent）**：① mirrored 网络下 23119 被 Windows Zotero 占用，WSL Zotero 的
+`httpServer.port` 已设 23130（prefs.js）；② WSLg 窗口随 wsl.exe 会话生死——GUI 进程必须做后台任务的**前台**才能存活；
+③ Zotero headless 启动后 ~40s 才完成首启初始化（网络经 Windows 侧 v2rayN 代理 127.0.0.1:10809），别提前判死；
+④ 测试后已恢复 prefs（dshMode 移除=auto），测试条目全部自建自删。
 - dsh 引擎 node 要求 ≥24.9；npm 11 全局装会拦 postinstall（koffi/node-pty/protobufjs 警告），dsh CLI 实测不受影响。
