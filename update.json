@@ -41,6 +41,10 @@
         {
           "version": "0.1.32",
           "update_link": "https://github.com/Masterchiefm/dsh-in-zotero/releases/download/v0.1.32/dsh-in-zotero-0.1.32.xpi"
+        },
+        {
+          "version": "0.1.33",
+          "update_link": "https://github.com/Masterchiefm/dsh-in-zotero/releases/download/v0.1.33/dsh-in-zotero-0.1.33.xpi"
         }
       ]
     }
