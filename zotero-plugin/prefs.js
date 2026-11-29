@@ -19,7 +19,7 @@ pref("extensions.zotero.dsh-in-zotero.dshMode", "auto");
 // 失效时自动跳过。仍使用插件自己的 profile，桥接功能完整。
 pref("extensions.zotero.dsh-in-zotero.dshCustomDir", "");
 // attach 模式：目标实例的完整 URL（含 ?token=…，从其浏览器地址栏复制）。
-// 目标实例需装有 dsh-in-zotero-bridge 才有翻译/文献工具，否则仅对话。
+// 目标实例需装有 dsh-in-zotero 才有翻译/文献工具，否则仅对话。
 pref("extensions.zotero.dsh-in-zotero.attachUrl", "");
 // Empty = auto-detect node.exe on PATH (Subprocess.pathSearch) or common
 // install locations. Set to an absolute node.exe path to override.
@@ -75,3 +75,10 @@ pref("extensions.zotero.dsh-in-zotero.lastUpdateCheck", 0);
 // 通信」toggle every zotero_* tool depends on) is not listening. The dialog
 // offers one-click enable; ticking 「不再提示」 sets this to true.
 pref("extensions.zotero.dsh-in-zotero.suppressHttpServerPrompt", false);
+// Which standard dsh profile the settings pane's「标准 dsh 连接」installer
+// targets by default (desktop | web). Only remembers the last UI selection —
+// the install/uninstall buttons act on the selected profile, and management
+// state lives on disk (the profile's dsh.profile.bundles row): a registered
+// bundle is version-synced on every Zotero startup, an unregistered one is
+// never touched.
+pref("extensions.zotero.dsh-in-zotero.dshInstallTarget", "desktop");

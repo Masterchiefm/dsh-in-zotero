@@ -75,6 +75,8 @@ export function startMockZotero({ port = 0, token = 'test-token' } = {}) {
 			try { payload = JSON.parse(raw || '{}') } catch { payload = {} }
 			calls.push({ op, payload })
 			switch (op) {
+				case 'ping':
+					return send(200, { ok: true, version: '0.1.30-test', zoteroVersion: '10.0.8-test' })
 				case 'status':
 					return send(200, { ok: true, zoteroVersion: '10.0.8-test', serverPort: 23119, items: LIBRARY.length, collections: COLLECTIONS.length })
 				case 'search': {

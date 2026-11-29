@@ -1,8 +1,10 @@
 name: Release
 
 # Build the plugin on a version tag (v0.1.2), publish the .xpi as a GitHub
-# Release asset, and keep update.json on main pointing at the newest release
-# so Zotero's native addon updater finds updates.
+# Release asset, keep update.json on main pointing at the newest release so
+# Zotero's native addon updater finds updates, and publish the dsh-side
+# bridge payload (dsh-plugin/) to npm so users can install it in dsh's own
+# plugin manager ("dsh-in-zotero").
 
 on:
   push:
@@ -70,3 +72,35 @@ jobs:
         with:
           files: dsh-in-zotero-*.xpi
           generate_release_notes: true
+
+  # Publish the dsh bridge payload to npm. The version published is the one in
+  # dsh-plugin/package.json — bump it together with the Zotero manifest (the
+  # release tag, the xpi and the npm package all carry the same version).
+  #
+  # Auth is npm TRUSTED PUBLISHING (OIDC): no npm tokens live in this repo.
+  # One-time setup on npmjs.com for the package "dsh-in-zotero":
+  #   Package → Settings → Trusted Publishers → add
+  #     repository:  Masterchiefm/dsh-in-zotero
+  #     workflow:    release.yml   (this file — the job name does not matter)
+  #     environment: (leave empty — no deployment environment is used below)
+  # If npm cannot pre-configure a not-yet-existing package name, do the very
+  # first publish manually once (npm login && npm publish in dsh-plugin/),
+  # then configure the trusted publisher — every later release goes OIDC.
+  publish-npm:
+    if: startsWith(github.ref, 'refs/tags/v')
+    needs: release
+    runs-on: ubuntu-latest
+    permissions:
+      id-token: write   # OIDC token for npm trusted publishing
+      contents: read
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          registry-url: https://registry.npmjs.org
+
+      - name: Publish dsh-in-zotero to npm
+        working-directory: dsh-plugin
+        run: npm publish --provenance --access public

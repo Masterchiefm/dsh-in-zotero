@@ -1,4 +1,4 @@
-// Browser half of dsh-in-zotero-bridge. The dsh web UI runs inside a REMOTE
+// Browser half of dsh-in-zotero. The dsh web UI runs inside a REMOTE
 // (out-of-process) Zotero browser, so the Zotero side cannot touch page
 // globals. Control flows through two same-origin channels instead:
 //
@@ -14,11 +14,11 @@
 // bundled.
 
 window.__ModuleLoader__.load({
-  id: 'dsh-in-zotero-bridge',
+  id: 'dsh-in-zotero',
   factory: (require) => {
     const module = { exports: {} }
 
-    module.exports.name = 'dsh-in-zotero-bridge'
+    module.exports.name = 'dsh-in-zotero'
     module.exports.inject = []
 
     module.exports.apply = function apply(ctx) {

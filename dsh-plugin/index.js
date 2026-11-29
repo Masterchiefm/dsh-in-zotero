@@ -9,21 +9,30 @@
 import { fileURLToPath } from 'node:url'
 import { createTools } from './src/tools.js'
 import { createTranslator } from './src/translate.js'
+import { createConnection } from './src/connection.js'
+import { setConnection } from './src/zoteroClient.js'
 import { version } from './src/version.js'
 import {
   createInstanceState, createSession, resolveAlive,
   listSessions, archiveSessions, sendPrompt, workspaceDir,
   refreshTitle, refreshPlaceholderTitles,
 } from './src/sessions.js'
-import { zoteroGuidance, refetchTaskMessage, wishTaskMessage } from './src/prompts.js'
+import { zoteroGuidance, standaloneGuidance, refetchTaskMessage, wishTaskMessage } from './src/prompts.js'
 
-export const name = 'dsh-in-zotero-bridge'
+export const name = 'dsh-in-zotero'
 export { version }
 
 // 'tools' is the engine's ToolRegistry service (the same dependency the
 // engine's own dsh-tool-cordis plugin declares). Declaring it here means the
 // bundle only activates once the registry exists and ctx.tools is wired.
 export const inject = ['connection', 'sessionController', 'sessionTitle', 'workspaceRegistry', 'tools']
+
+// Embedded mode = spawned by the Zotero plugin (env DSH_IN_ZOTERO=1): the
+// Zotero session window drives this engine. Standalone mode = this payload
+// was installed into the user's OWN dsh (desktop app / npm `dsh web`): every
+// regular session gets the Zotero guidance and the tools auto-discover the
+// running Zotero (src/connection.js).
+const embedded = process.env.DSH_IN_ZOTERO === '1'
 
 /**
  * @param {object} ctx - cordis context.
@@ -32,7 +41,12 @@ export const inject = ['connection', 'sessionController', 'sessionTitle', 'works
 export function apply(ctx, config = {}) {
   const logger = ctx.logger ?? console
   const packageDir = fileURLToPath(new URL('./', import.meta.url))
-  logger.info?.(`dsh-in-zotero bridge ${version} loaded`)
+  logger.info?.(`dsh-in-zotero bridge ${version} loaded (${embedded ? 'embedded' : 'standalone'})`)
+
+  // One connection resolver for everything (tools, guidance, /api routes) so
+  // probes and the last-known-good target are shared.
+  const connection = createConnection({ logger })
+  setConnection(connection)
 
   // Optional service bridges: translation needs dsh's llm runtime and the
   // current model selection, but everything else works without them.
@@ -78,12 +92,31 @@ export function apply(ctx, config = {}) {
     logger.warn?.('dsh-in-zotero: ctx.tools unavailable; zotero_* tools will NOT be visible to agents')
   }
 
-  // --- system-prompt guidance (Zotero sessions only) ---------------------------
+  // --- system-prompt guidance ---------------------------------------------------
+  // Embedded: only sessions of the Zotero workspace carry the guidance (task
+  // subagents elsewhere stay clean). Standalone: Zotero-workspace sessions
+  // (a Zotero plugin attached to THIS dsh) get the full guidance; every other
+  // session gets the connection state — with the self-contained Zotero-plugin
+  // install manual riding along until a Zotero is connected.
   const systemPrompt = ctx.get?.('systemPrompt') ?? ctx.systemPrompt
   if (typeof systemPrompt?.section === 'function') {
     const zoteroDir = workspaceDir()
     const samePath = (a, b) => String(a ?? '').replaceAll('/', '\\').toLowerCase()
       === String(b ?? '').replaceAll('/', '\\').toLowerCase()
+    // The section callback is synchronous, so standalone mode keeps a probe
+    // warm in the background (cheap: one local HTTP POST every 15s).
+    let standaloneSnapshot = null
+    if (!embedded) {
+      const refresh = () => {
+        connection.snapshot({ force: true })
+          .then((snapshot) => { standaloneSnapshot = snapshot })
+          .catch(() => { /* keep the last snapshot */ })
+      }
+      refresh()
+      const probeTimer = setInterval(refresh, 15_000)
+      if (probeTimer.unref) probeTimer.unref()
+      ctx.effect(() => () => { clearInterval(probeTimer) }, 'dsh-in-zotero: standalone probe loop')
+    }
     const disposer = systemPrompt.section({
       name: 'dsh-in-zotero:guidance',
       order: 4800,
@@ -91,14 +124,17 @@ export function apply(ctx, config = {}) {
         const agent = assembly?.agent
         const session = agent?.session
         const cwd = session?.cwd ?? session?.header?.cwd ?? session?.meta?.cwd
-        if (!samePath(cwd, zoteroDir)) return ''
-        // Per-session context: what the user was looking at when THIS session
-        // was current on the Zotero side. Sessions without a record (metadata
-        // task sessions) get the generic guidance — never another session's
-        // "user is reading 《X》" line.
-        const sessionId = String(session?.id ?? session?.header?.id ?? '')
-        const stored = sessionId ? state.get().sessionContext?.[sessionId] : undefined
-        return zoteroGuidance(stored ?? null)
+        if (samePath(cwd, zoteroDir)) {
+          // Per-session context: what the user was looking at when THIS session
+          // was current on the Zotero side. Sessions without a record (metadata
+          // task sessions) get the generic guidance — never another session's
+          // "user is reading 《X》" line.
+          const sessionId = String(session?.id ?? session?.header?.id ?? '')
+          const stored = sessionId ? state.get().sessionContext?.[sessionId] : undefined
+          return zoteroGuidance(stored ?? null)
+        }
+        if (embedded) return ''
+        return standaloneGuidance(standaloneSnapshot)
       },
     })
     ctx.effect(() => disposer, 'dsh-in-zotero: guidance section')

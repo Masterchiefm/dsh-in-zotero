@@ -1,6 +1,6 @@
-﻿{
+{
   "name": "dsh-in-zotero",
-  "version": "0.1.29",
+  "version": "0.1.31",
   "license": "MIT",
   "private": true,
   "type": "module",
@@ -8,6 +8,8 @@
   "scripts": {
     "build": "node scripts/build-xpi.mjs",
     "test:sidecar": "node tests/sidecar.test.mjs",
+    "test:standalone": "node tests/standalone.test.mjs",
+    "test:dshinstall": "node tests/dshinstall.test.mjs",
     "test:wps": "node tests/wps.test.mjs"
   }
 }

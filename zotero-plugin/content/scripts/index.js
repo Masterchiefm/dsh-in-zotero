@@ -381,6 +381,19 @@ Zotero.DSHinZotero = {
 	wpsUninstall() {
 		return DSH.WPS.uninstall();
 	},
+	/** 把 dsh 桥插件装进一个标准 dsh profile（target: 'desktop'（默认）|
+	 * 'web'）——设置面板「标准 dsh 连接」安装按钮的执行端。 */
+	installBridgeToDsh(target = 'desktop') {
+		return DSH.DshInstall.install(target);
+	},
+	/** 从一个标准 dsh profile 卸载 dsh 桥插件（target 同上）。 */
+	uninstallBridgeFromDsh(target = 'desktop') {
+		return DSH.DshInstall.uninstall(target);
+	},
+	/** 标准 dsh 安装状态快照（设置面板显示用）。 */
+	dshInstallInfo() {
+		return DSH.DshInstall.info();
+	},
 	hooks: {
 		onStartup() {
 			DSH.Util.log('starting', ctx.VERSION);
@@ -424,6 +437,14 @@ Zotero.DSHinZotero = {
 			catch (e) {
 				DSH.Util.log('update register failed', e);
 			}
+
+			// Standard-dsh bridge heal: every profile that REGISTERS the
+			// bundle (installed via the settings-pane buttons, or by hand
+			// following the README) gets its payload version-synced with this
+			// plugin on every startup — self-heals pruned copies and post-
+			// update drift. Never adds/removes rows: disk state is the choice.
+			// Delayed past boot; silent; cheap when nothing is registered.
+			Zotero.Promise.delay(15000).then(() => DSH.DshInstall.ensure()).catch(() => {});
 
 			// Settings pane (dsh source: bundled runtime / local install /
 			// attach to a running instance; node path; translate options).

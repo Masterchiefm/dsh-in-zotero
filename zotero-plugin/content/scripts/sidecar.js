@@ -14,6 +14,7 @@ DSH.Sidecar = (() => {
 		'index.js',
 		'client.js',
 		'src/version.js',
+		'src/connection.js',
 		'src/zoteroClient.js',
 		'src/metadata.js',
 		'src/prompts.js',
@@ -462,11 +463,16 @@ DSH.Sidecar = (() => {
 		log(`dsh-plugin payload seeded (${wantVersion})`);
 	}
 
-	/** Physical-copy the bridge plugin into the profile's node_modules. */
+	/** Physical-copy the bridge plugin into the profile's node_modules and
+	 * reconcile the profile manifest under the CURRENT package name. The
+	 * 0.1.30 releases registered the payload as "dsh-in-zotero-bridge" —
+	 * legacy bundle rows, dependency entries and payload dirs are migrated
+	 * away here on every start. */
 	async function seedProfile() {
 		const dir = profileDir();
 		const pkgPath = DSH.Util.joinPath(dir, 'package.json');
-		const bridgePath = DSH.Util.joinPath(dir, 'node_modules', 'dsh-in-zotero-bridge');
+		const bridgePath = DSH.Util.joinPath(dir, 'node_modules', 'dsh-in-zotero');
+		const legacyBridgePath = DSH.Util.joinPath(dir, 'node_modules', 'dsh-in-zotero-bridge');
 		const marker = DSH.Util.joinPath(bridgePath, '.version');
 		const wantVersion = `${ctx.VERSION}`;
 		let fresh = false;
@@ -486,21 +492,55 @@ DSH.Sidecar = (() => {
 			}
 			await DSH.Util.writeTextFile(marker, wantVersion);
 		}
-		if (!(await DSH.Util.pathExists(pkgPath))) {
-			await DSH.Util.writeTextFile(pkgPath, JSON.stringify({
-				name: `dsh-profile-${profileName()}`,
-				private: true,
-				dependencies: { 'dsh-in-zotero-bridge': '0.1.0' },
-				dsh: {
-					profile: {
-						bundles: ['@deepseek-ai/dsh-base', '@deepseek-ai/dsh-web-app', 'dsh-in-zotero-bridge'],
-					},
-				},
-			}, null, 2));
+		if (await DSH.Util.pathExists(legacyBridgePath)) {
+			// Pre-rename payload dir: the new name is seeded above, so the old
+			// copy is dead weight the engine would still resolve by its row.
+			try {
+				await IOUtils.remove(legacyBridgePath, { recursive: true, ignoreAbsent: true });
+				log('legacy dsh-in-zotero-bridge payload dir removed');
+			}
+			catch (e) {
+				log(`legacy payload dir removal failed: ${e?.message ?? e}`);
+			}
+		}
+		// Reconcile the manifest: our dependency + bundle rows under the
+		// current name (legacy rows dropped), everything else preserved.
+		let manifest = null;
+		try {
+			manifest = JSON.parse(await DSH.Util.readTextFile(pkgPath));
+		}
+		catch (e) { /* seed a fresh one below */ }
+		if (!manifest || typeof manifest !== 'object') {
+			manifest = { name: `dsh-profile-${profileName()}`, private: true, dependencies: {} };
+		}
+		manifest.dependencies = (manifest.dependencies && typeof manifest.dependencies === 'object')
+			? manifest.dependencies
+			: {};
+		if (!manifest.dependencies['dsh-in-zotero']) manifest.dependencies['dsh-in-zotero'] = '0.1.0';
+		delete manifest.dependencies['dsh-in-zotero-bridge'];
+		manifest.dsh = (manifest.dsh && typeof manifest.dsh === 'object') ? manifest.dsh : {};
+		manifest.dsh.profile = (manifest.dsh.profile && typeof manifest.dsh.profile === 'object')
+			? manifest.dsh.profile
+			: {};
+		const bundles = Array.isArray(manifest.dsh.profile.bundles)
+			? manifest.dsh.profile.bundles
+			: ['@deepseek-ai/dsh-base', '@deepseek-ai/dsh-web-app'];
+		manifest.dsh.profile.bundles = [
+			...new Set([...bundles.filter((name) => name !== 'dsh-in-zotero-bridge'), 'dsh-in-zotero']),
+		];
+		const serialized = JSON.stringify(manifest, null, 2) + '\n';
+		let current = '';
+		try { current = await DSH.Util.readTextFile(pkgPath); } catch (e) { /* absent */ }
+		if (current !== serialized) {
+			await DSH.Util.writeTextFile(pkgPath, serialized);
+			log(`profile manifest reconciled at ${pkgPath}`);
+		}
+		if (!(await DSH.Util.pathExists(DSH.Util.joinPath(dir, 'cordis.patch.yml')))) {
 			await DSH.Util.writeTextFile(DSH.Util.joinPath(dir, 'cordis.patch.yml'), '[]\n');
+		}
+		if (!(await DSH.Util.pathExists(DSH.Util.joinPath(dir, 'pnpm-workspace.yaml')))) {
 			await DSH.Util.writeTextFile(DSH.Util.joinPath(dir, 'pnpm-workspace.yaml'),
 				['packages:', '  - .', '', 'nodeLinker: hoisted', 'autoInstallPeers: false', ''].join('\n'));
-			log(`profile seeded at ${dir}`);
 		}
 	}
 
@@ -1170,7 +1210,7 @@ DSH.Sidecar = (() => {
 	async function plugin(op, payload = {}, opts = {}) {
 		if (state.phase !== 'ready') throw new Error('dsh 服务未启动');
 		if (state.bridgeOk === false) {
-			throw new Error('当前连接的 dsh 实例未安装 dsh-in-zotero 桥插件，无法使用会话管理/翻译/文献工具。请在设置中改用内置运行时，或在目标实例的 profile 里安装 dsh-in-zotero-bridge。');
+			throw new Error('当前连接的 dsh 实例未安装 dsh-in-zotero 桥插件，无法使用会话管理/翻译/文献工具。请在设置中改用内置运行时，或在目标实例的 profile 里安装 dsh-in-zotero。');
 		}
 		return pluginRaw(op, payload, opts);
 	}
@@ -1525,6 +1565,6 @@ DSH.Sidecar = (() => {
 		nodePath, ensureStarted, ensureRuntime, seedPlugin, seedProfile,
 		connectAuth, rpc, plugin, pluginRaw, translateStream, stop, listModels,
 		cleanupInfo, removeBundledRuntime, removeCustomDir, withColdHint,
-		hasReadySource, pickFolder,
+		hasReadySource, pickFolder, PLUGIN_FILES, removeDirRetry,
 	};
 })();

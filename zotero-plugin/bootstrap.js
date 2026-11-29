@@ -40,6 +40,7 @@ async function startup({ id, version, resourceURI, rootURI }, reason) {
 	const scripts = [
 		'content/scripts/util.js',
 		'content/scripts/sidecar.js',
+		'content/scripts/dshInstall.js',
 		'content/scripts/bridge.js',
 		'content/scripts/word.js',
 		'content/scripts/translate.js',
@@ -95,6 +96,7 @@ function shutdown({ id, version, resourceURI, rootURI }, reason) {
 		'content/scripts/translate.js',
 		'content/scripts/word.js',
 		'content/scripts/bridge.js',
+		'content/scripts/dshInstall.js',
 		'content/scripts/sidecar.js',
 		'content/scripts/util.js',
 	]) {

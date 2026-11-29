@@ -22,6 +22,12 @@ export function dshHome() {
 }
 
 function statePath() {
+  return path.join(dshHome(), 'dsh-in-zotero-state.json')
+}
+
+// Pre-rename state file (payload was dsh-in-zotero-bridge until 0.1.30).
+// Read once for continuity; never written.
+function legacyStatePath() {
   return path.join(dshHome(), 'dsh-in-zotero-bridge-state.json')
 }
 
@@ -32,23 +38,25 @@ function statePath() {
 export function createInstanceState(logger = console) {
   let state = { version: STATE_VERSION, sessionContext: {} }
   let saveTimer = null
-  try {
-    const raw = fs.readFileSync(statePath(), 'utf8')
-    const parsed = JSON.parse(raw)
-    if (parsed && typeof parsed === 'object') {
-      // v2 files held a single global chatContext — deliberately dropped:
-      // applying the LAST panel context to unrelated sessions (metadata tasks)
-      // made the guidance claim the user was reading something else.
-      state = {
-        ...state,
-        sessionContext: parsed.sessionContext && typeof parsed.sessionContext === 'object'
-          ? parsed.sessionContext
-          : {},
+  for (const file of [statePath(), legacyStatePath()]) {
+    try {
+      const parsed = JSON.parse(fs.readFileSync(file, 'utf8'))
+      if (parsed && typeof parsed === 'object') {
+        // v2 files held a single global chatContext — deliberately dropped:
+        // applying the LAST panel context to unrelated sessions (metadata tasks)
+        // made the guidance claim the user was reading something else.
+        state = {
+          ...state,
+          sessionContext: parsed.sessionContext && typeof parsed.sessionContext === 'object'
+            ? parsed.sessionContext
+            : {},
+        }
+        break
       }
     }
-  }
-  catch {
-    // First run — the default state stands.
+    catch {
+      // Missing / unreadable — try the next path, else the default state stands.
+    }
   }
   const save = () => {
     if (saveTimer) return

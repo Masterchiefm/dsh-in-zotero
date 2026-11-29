@@ -1,33 +1,45 @@
 # dsh-in-zotero
 
-把 [DeepSeek Harness（dsh）](https://www.deepseek.com/harness/) 装进 [Zotero](https://www.zotero.org/)：在 Zotero 里直接使用 dsh 的原生会话界面、按文献绑定的阅读助手、划词流式翻译，以及「AI 重新获取元数据」。所有文库改动都通过 Zotero 自己的接口完成，绝不直接读写 `zotero.sqlite`。
+把 [DeepSeek Harness（dsh）](https://www.deepseek.com/harness/) 装进 [Zotero](https://www.zotero.org/)：在 Zotero 里直接使用 dsh 的原生会话界面、按文献绑定的阅读助手、划词流式翻译，以及「AI 重新获取元数据」；反向也成立——把你自己的 dsh 桌面版 / dsh web 变成能直接操作 Zotero 文库的文献助手（「标准 dsh 连接」，两侧任装其一、另一侧自动补齐）。所有文库改动都通过 Zotero 自己的接口完成，绝不直接读写 `zotero.sqlite`。
 
 [![Latest Release](https://img.shields.io/github/v/release/Masterchiefm/dsh-in-zotero)](https://github.com/Masterchiefm/dsh-in-zotero/releases/latest)
 [![Build](https://github.com/Masterchiefm/dsh-in-zotero/actions/workflows/release.yml/badge.svg)](https://github.com/Masterchiefm/dsh-in-zotero/actions/workflows/release.yml)
 
 ## 下载安装
 
-### 推荐：让 dsh 的 AI 替你装
+本插件两侧——**Zotero 端插件**（.xpi）与 **dsh 端连接件**（dsh-in-zotero，即 zotero_* 工具集）——任装其一即可用起来，另一侧可自动补齐：先装 Zotero 端的话，设置里一个开关就把 dsh 端装进你自己的 dsh；先装 dsh 端的话，它检测到 Zotero 没装插件时会自动下载安装。
 
-1. 先下载安装 [dsh 官方桌面版](https://www.deepseek.com/harness/)，完成登录与模型配置
-2. 在 dsh 里新建对话，粘贴下面这段提示词，agent 会自行完成下载与安装的全过程（网络不畅时它会自行尝试代理或加速镜像）：
+### 方式一（推荐）：先装 Zotero 插件
+
+1. 按下方「手动安装」装上 Zotero 插件（或直接用方式二让 dsh 的 AI 代劳）
+2. 想让你平时自己用的 **dsh 桌面版 / dsh web** 也拥有全部文献工具：Zotero 设置 → dsh-in-zotero → **「标准 dsh 连接」**里选目标（默认 **dsh 桌面版**，可切换为 dsh web，两个都装就装完一个再切目标装另一个）点**「安装」**——插件把 dsh 端连接件装进对应 profile（dsh 桌面版正在运行时**热加载即时生效**；`dsh web` 重启后生效；已装的连接件随本插件升级自动同步）
+3. 不装也完全不影响 Zotero 内嵌的 DSH 会话窗、划词翻译等功能；只想用「标准 dsh 连接」时，Zotero 端也无需配置任何 dsh 来源（不弹窗、不启动 sidecar）
+
+### 方式二：dsh 优先，让 dsh 的 AI 替你把两边都装好
+
+在 dsh（桌面版或 npm 版）里新建对话，粘贴下面这段提示词，agent 会自行完成两侧的下载与安装（网络不畅时它会自行尝试代理或加速镜像；任一步失败它会按 GitHub → 镜像 → 克隆源码构建逐级回退）：
 
    ```text
-   请全程自动为我安装 Zotero 插件 dsh-in-zotero，不要把安装步骤留给我：
-   1) 从 https://github.com/Masterchiefm/dsh-in-zotero/releases/latest 下载最新的 dsh-in-zotero-<版本号>.xpi；
-      GitHub 直连失败或太慢时自行尝试系统代理，或改用加速镜像（例如在下载地址前拼接
-      https://ghfast.top/ 或 https://gh-proxy.com/ 前缀）重试。
-   2) 从 profiles.ini 找到我的 Zotero 默认 profile（Windows 通常在 %APPDATA%\Zotero\Zotero\Profiles，
-      macOS/Linux 在 ~/Library/Application Support/Zotero/Zotero/Profiles 或 ~/.zotero/zotero）。
-   3) 若 Zotero 正在运行，先帮我退出它；把下载的 xpi 复制为该 profile 下
-      extensions/dsh-in-zotero@dsh.local.xpi。
-   4) 启动 Zotero，确认插件管理器里出现 dsh-in-zotero，然后把结果告诉我。
+   请全程自动为我安装 Zotero 插件 dsh-in-zotero，并把它配套的 dsh 连接插件装进我的 dsh，不要把安装步骤留给我：
+   1) 克隆 https://github.com/Masterchiefm/dsh-in-zotero（GitHub 直连失败或太慢时，自行尝试系统代理，或在地址前拼接
+      https://ghfast.top/ 或 https://gh-proxy.com/ 前缀重试）。
+   2) 把仓库里的 dsh-plugin 文件夹整体复制为我的 dsh profile 下的 node_modules\dsh-in-zotero（profile 取
+      %USERPROFILE%\.dsh\profiles\desktop 或 ...\web 中已存在的一个），并在该 profile 的 package.json 的
+      dsh.profile.bundles 数组末尾加入 "dsh-in-zotero"（保持文件其他内容不变）。
+   3) 从 https://github.com/Masterchiefm/dsh-in-zotero/releases/latest 下载最新的 dsh-in-zotero-<版本号>.xpi；
+      从 profiles.ini 找到我的 Zotero 默认 profile（Windows 通常在 %APPDATA%\Zotero\Zotero\Profiles，
+      macOS/Linux 在 ~/Library/Application Support/Zotero/Profiles 或 ~/.zotero/zotero）。
+   4) 若 Zotero 正在运行，先帮我温和退出它（taskkill /IM zotero.exe，不带 /F）；把下载的 xpi 复制为该 profile 下
+      extensions/dsh-in-zotero@dsh.local.xpi，然后启动 Zotero，确认插件管理器里出现 dsh-in-zotero（侧载安装可能
+      需要我在 工具→插件 里点一次启用）。
+   5) 验证：等 30-60 秒后向 http://127.0.0.1:23119/dsh-bridge/ping 发带令牌的 POST（令牌读该 profile 下
+      dsh-in-zotero\bridge-token 文件），连通后把结果告诉我。
    注意：全程不要读写 zotero.sqlite。
    ```
 
-3. agent 报告安装完成后，点文献列表工具栏右侧的 DSH 唤醒按钮即可开始（插件会自动检测桌面版 dsh）
+装好后（dsh 桌面版热加载即时生效；`dsh web` 重启后生效），你的 dsh 对话会**自动连接正在运行的 Zotero**；Zotero 没开时它会提醒你打开，Zotero 端插件缺失时它会按内置手册自动补装——全部 zotero_* 工具开箱可用，详见下方「标准 dsh 连接」。
 
-### 手动安装
+### 手动安装（Zotero 端）
 
 本插件已收录于 [Zotero 中文社区插件商店](https://zotero-chinese.com/plugins/)（搜索「dsh-in-zotero」即可获取下载链接）；也可按下列步骤手动安装：
 
@@ -39,7 +51,7 @@
 **运行要求**：
 
 - Zotero 7 及以上（在 Zotero 10 上开发测试）
-- dsh 桌面版（推荐，自动检测）**或** Node.js ≥ 24.9（无桌面版时用内置运行时自动 npm 安装）
+- dsh 桌面版（推荐，自动检测）**或** Node.js ≥ 24.9（无桌面版时用内置运行时自动 npm 安装）——**只用「标准 dsh 连接」时无需此项**：Zotero 端插件只做桥接，不启动任何 sidecar
 - Zotero 本地 HTTP 服务器处于开启状态（默认开启；dsh 的工具回调依赖它。插件启动时会自动检测，发现被关闭会弹窗一键启用，无需重启）。注意：**Zotero 8+** 设置 → 高级里的「允许此计算机上的其他应用程序与 Zotero 通讯」复选框实际只控制本地 API（`/api/` 路由），与本插件无关——真正决定服务器开关的是 `extensions.zotero.httpServer.enabled`（无界面入口，默认 true）；Zotero 7 的同名复选框才是服务器总开关
 - 已在 dsh 中配置过模型（`~/.dsh/.credentials.yaml`），否则翻译与 AI 功能无法工作（会话窗口本身可用）
 
@@ -95,11 +107,27 @@ PDF 里划选文字，弹窗即出现胶囊形「译」按钮，点击流式翻�
 
 dsh 获得 21 个 `zotero_*` 工具：检索、读全文（真实路径）、改字段/作者/标签、改条目类型、归类移库、建分类、加附件、写笔记、回收站、联网元数据检索、阅读器检索/定位/标注、**列表定位高亮**（新建条目后自动在文献列表中定位并高亮给用户看）……助手还知道你此刻停在哪个分类（含父子层级全路径）：任务与当前分类相关就直接以它为目标，「入库/添加文献」未指明分类时默认归入当前分类，无关则另找——由它按你的问题自行判断。需求超出插件现有能力时，它会主动问你要不要当场为插件开发新功能。
 
+### 标准 dsh 连接：你自己的 dsh 直接操作 Zotero（0.1.30 新增）
+
+不必进入 Zotero 的内嵌窗口——把 dsh 端连接件 **dsh-in-zotero**（已发布为 npm 包）装进你平时用的 dsh，你自己的 dsh 对话就能：
+
+- **自动连接正在运行的 Zotero**：免任何配置——连接件自动扫描 Zotero profile 里的桥接令牌与端口并完成握手；Zotero 没开时它会告诉你先打开
+- **Zotero 端插件缺失时自动补装**：内置安装手册让 dsh 自动下载 xpi（GitHub 直连 → ghfast.top / gh-proxy.com 镜像 → 克隆源码构建逐级回退）并装进 Zotero，装好自动验证连通
+- **全部 zotero_* 工具开箱可用**：检索、入库、改元数据、读 PDF、批注、定位高亮、写带引文的 Word 文档、修 WPS 引用……与 Zotero 内嵌会话完全同一套工具
+
+**三种安装方式任选**：
+
+1. **Zotero 设置面板**（推荐）：设置 → dsh-in-zotero → 「标准 dsh 连接」选目标（默认 dsh 桌面版，可切 dsh web）点「安装」——立即生效（桌面版热加载），随本插件升级自动同步
+2. **dsh 插件管理器直接装**：连接件已发布为 npm 包 [`dsh-in-zotero`](https://www.npmjs.com/package/dsh-in-zotero)，在 dsh 的插件页安装包名即可——之后由 dsh 自己管理（含升级/卸载），和 Zotero 设置面板装的完全等价
+3. **命令行**：`dsh plugin --profile desktop add dsh-in-zotero`（web 实例把 desktop 换成 web）
+
+dsh 桌面版正在运行时安装/升级**热加载即时生效**（无需重启 dsh）；`dsh web` 重启后生效。卸载在 dsh 插件管理器或 Zotero 设置面板都可以，其余 dsh 插件与配置不受影响。
+
 ### 设置：翻译模型与 dsh 来源
 
 **入口**：Zotero 设置 → dsh-in-zotero。
 
-划词翻译默认继承 dsh 当前使用的模型，也可从 dsh 已注册的全部模型中手动指定（点「刷新列表」加载）；dsh 来源自动检测本机 dsh 桌面版（含注册表/PATH，检测不到可手动指定安装目录）、npm 内置运行时（自动下载 @deepseek-ai/dsh，开箱即用）或连接已在运行的 dsh 实例（粘贴带 `?token=` 的完整 URL）；自动更新可在此关闭。
+划词翻译默认继承 dsh 当前使用的模型，也可从 dsh 已注册的全部模型中手动指定（点「刷新列表」加载）；dsh 来源自动检测本机 dsh 桌面版（含注册表/PATH，检测不到可手动指定安装目录）、npm 内置运行时（自动下载 @deepseek-ai/dsh，开箱即用）或连接已在运行的 dsh 实例（粘贴带 `?token=` 的完整 URL）；「在标准 dsh 上安装连接插件」把 dsh 端连接件装进/卸载出你自己的 dsh（desktop / web profile）；自动更新可在此关闭。
 
 <img src="screenshots/settings.png" width="760" alt="设置面板">
 
@@ -123,7 +151,7 @@ dsh 对话里新增 `zotero_word_read / zotero_word_write / zotero_word_edit / z
 
 ## 快速上手
 
-1. **配置 dsh**：装了 [dsh 桌面版](https://www.deepseek.com/harness/) 的话插件会自动检测（检测不到时在设置里手动指定安装目录）；没有桌面版就走内置运行时（首次使用自动 `npm install`，需 Node ≥ 24.9）
+1. **配置 dsh**：装了 [dsh 桌面版](https://www.deepseek.com/harness/) 的话插件会自动检测（检测不到时在设置里手动指定安装目录）；没有桌面版就走内置运行时（首次使用自动 `npm install`，需 Node ≥ 24.9）。想让**你自己的 dsh** 也直接操作 Zotero：设置 → dsh-in-zotero → 「标准 dsh 连接」里点「安装」即可，无需配置任何来源
 2. **开始对话**：点文献列表工具栏最右侧的 DSH 唤醒按钮，弹出 dsh 对话窗——像在 dsh 桌面版里一样对话，但它能直接看到你的 Zotero 文库
 3. **阅读时提问**：打开一篇 PDF，工具栏「外观」左边会出现唤醒按钮——这里每篇文献有自己的专属会话
 4. **划词翻译**：在 PDF 里划选文字，弹窗里点「译」（或打开「自动」开关直接流式翻译）
@@ -153,7 +181,7 @@ dsh 对话里新增 `zotero_word_read / zotero_word_write / zotero_word_edit / z
                │ HTTP 127.0.0.1（x-dsh-in-zotero-token）
 ┌──────────────▼──────────────────── dsh sidecar (Node) ───────────────────┐
 │  dsh web（Web UI + JSON-RPC 网关）                                          │
-│   • dsh-in-zotero-bridge 插件（host 半区）                                   │
+│   • dsh-in-zotero 插件（host 半区）                                   │
 │      - zotero_* agent 工具（21 个）→ 回调 Zotero /dsh-bridge/*              │
 │      - /api/zotero/rpc：会话创建/解析/列表、AI 元数据任务、ui.state            │
 │      - /api/zotero/translate：NDJSON 流式翻译（用 dsh 自己的模型路由）          │
@@ -164,6 +192,7 @@ dsh 对话里新增 `zotero_word_read / zotero_word_write / zotero_word_edit / z
 ```
 
 - **会话/凭据共享**：默认使用用户真实的 `~/.dsh`（会话、API Key、模型选择与桌面 dsh 共享），但使用独立 profile `dsh-in-zotero`，不会与正在运行的 dsh 桌面版冲突。可用 `extensions.zotero.dsh-in-zotero.dshHome` 改成独立目录。
+- **标准 dsh 连接（反向，0.1.30）**：dsh-in-zotero 也发布为 npm 包，可装进用户自己的 dsh（`~/.dsh/profiles/{desktop, web}`；dsh 插件管理器直装，或 Zotero 设置面板一键安装——安装器写 **bundles 注册行 + dependencies 条目**（后者是 dsh 插件管理器「已安装」分类的判定依据，缺了会被归进「内置插件」），桌面版带 HMR，改 `package.json` 即热加载）。此时连接方向与 sidecar 相反：**dsh 侧主动发现 Zotero**——`dsh-plugin/src/connection.js` 扫描 Zotero profile 的 `dsh-in-zotero/bridge-token` 令牌文件与 `prefs.js` 端口，`POST /dsh-bridge/ping` 握手（200=连通 / 403=令牌过期 / 404=Zotero 端插件缺失），失败自动重发现；系统提示词注入连接状态，未连通时附带「Zotero 插件自动安装手册」让 agent 自行下载安装（镜像回退）。Zotero 侧的安装器是 `zotero-plugin/content/scripts/dshInstall.js`（可选 desktop/web 目标、幂等、版本戳；Zotero 启动时自动把已注册的连接件同步到当前版本，且不会降级用户在 dsh 里自行更新的新版）。
 - **不阻塞数据库**：dsh 侧的一切写操作都通过 `/dsh-bridge/*` 回到 Zotero 执行；插件从不打开 `zotero.sqlite`。
 - **真实路径阅读**：`zotero_read` 返回附件的磁盘真实路径与全文文本（优先 Zotero 自己的全文缓存 `.zotero-ft-cache`，其次 Zotero 的 PDF 文本提取）。
 - **会话语义**：文献列表唤醒按钮每次打开都新建会话（可下拉切换/浏览全部）；阅读器按钮为每篇文献绑定一个会话——再次点击回到绑定会话，在 dsh 里新建会话会自动改绑到新会话。
@@ -175,15 +204,20 @@ npm run install-runtime   # 把 @deepseek-ai/dsh 装进 .dsh-runtime/（也可�
 npm run build             # 产出 dsh-in-zotero.xpi（零 npm 依赖，纯 Node 脚本）
 ```
 
-发布流程：打 `v*` 标签推送即可，[GitHub Action](.github/workflows/release.yml) 会自动语法检查、构建 `.xpi`、发布 Release，并把新版本写进根目录的 `update.json`（Zotero 原生插件更新器读取的清单）。
+发布流程：打 `v*` 标签推送即可，[GitHub Action](.github/workflows/release.yml) 会自动语法检查、构建 `.xpi`、发布 Release、把新版本写进根目录的 `update.json`（Zotero 原生插件更新器读取的清单），并把 dsh 端连接件 `dsh-plugin/` 发布到 npm（[`dsh-in-zotero`](https://www.npmjs.com/package/dsh-in-zotero)，npm trusted publisher / OIDC 认证，仓库内不存放 npm token——首次发布前需在 npmjs.com 手动发布一次并配置 trusted publisher，详见 workflow 注释）。三个版本号（Zotero manifest / dsh-plugin/package.json / git tag）保持一致。
 
 ## 测试
 
 ```bash
 npm run check            # 全部 JS 语法检查
 npm run test:sidecar     # 离线集成：sidecar 启动 / RPC / 插件路由 / 工具直调（含真实 DOI 联网检索）
-node tests/sidecar-live.test.mjs   # 真模型实测：创建会话 + 元数据任务 + 翻译流
-node tests/zotero-live.test.mjs    # 对运行中的 Zotero 实测 /dsh-bridge/* 全部端点（含 locate 定位，读写测试条目后清理）
+npm run test:standalone  # 独立运行模式：Zotero 发现/探测/重发现 + 工具直调 + 提示词形态 + 真引擎无 env 冒烟
+npm run test:dshinstall  # 标准 dsh 安装器：manifest 手术 / 模板预建 / 幂等 / 版本同步 / 卸载
+node tests/word.test.mjs # docx 引擎全套（zip/XML/域/书目/偏好/DSL）
+node tests/wps.test.mjs  # WPS 加载项（html 转换交叉校验等）
+node tests/sidecar-live.test.mjs     # 真模型实测（嵌入模式）：创建会话 + 元数据任务 + 翻译流
+node tests/standalone-live.test.mjs  # 真模型实测（独立模式）：web profile 无 env 引导 + 元数据任务真实写回 + 会话档案解档
+node tests/zotero-live.test.mjs      # 对运行中的 Zotero 实测 /dsh-bridge/* 全部端点（含 locate 定位，读写测试条目后清理）
 ```
 
 `debug.*` 桥端点（token 守卫，随插件发行）可在不碰 GUI 的前提下驱动/观察实机：`debug.open / debug.state / debug.openreader / debug.reader / debug.refetch / debug.update / debug.prefs / debug.cleanup` 等，见 `zotero-plugin/content/scripts/bridge.js` 的 `OPS` 表。
@@ -206,16 +240,17 @@ node tests/zotero-live.test.mjs    # 对运行中的 Zotero 实测 /dsh-bridge/*
 | `translateAuto` | `false` | 划选后自动翻译（dsh 已在运行时） |
 | `translateThinking` | `false` | 翻译时是否开启思考模式（思考内容流式显示、结束自动折叠） |
 | `translateModel` | 空（继承） | 翻译模型，`provider/model`；空 = 跟随 dsh 当前选择 |
+| `dshInstallTarget` | `desktop` | 设置面板「标准 dsh 连接」的目标 dsh（`desktop` / `web`，仅记忆上次选择；安装/卸载按钮作用于所选目标）。已注册连接件的 profile 随本插件升级自动同步（Zotero 启动时校准版本） |
 | `autoUpdate` | `true` | 每周自动检查并安装更新 |
 
 ## 仓库布局
 
 ```
 .github/workflows/  → Release CI（tag → 构建 → 发布 → 维护 update.json）
-zotero-plugin/      → 打包为 .xpi 的 Zotero 插件（bootstrap + chrome 脚本）
-dsh-plugin/         → 装进 sidecar profile 的 dsh 插件（host: 工具/路由/提示词；client: 页面桥）
+zotero-plugin/      → 打包为 .xpi 的 Zotero 插件（bootstrap + chrome 脚本；dshInstall.js 负责反向安装）
+dsh-plugin/         → dsh 端连接件（host: 工具/路由/提示词；client: 页面桥；connection: 独立运行时的 Zotero 反向发现）
 scripts/            → 构建 / 语法检查 / 运行时安装（纯 Node，零依赖）
-tests/              → mock Zotero 桥 + 离线/实机测试
+tests/              → mock Zotero 桥 + 离线/实机测试（sidecar / standalone / word / wps）
 AGENTS.md           → 面向 AI 代理/贡献者的实机开发指南（踩坑全集）
 update.json         → Zotero 原生插件更新清单（CI 维护）
 ```

@@ -52,8 +52,8 @@ async function main() {
 	// Seed the profile exactly like the Zotero plugin does (the profile may
 	// already exist from the plugin's own runs — refresh the plugin payload).
 	const profileDir = path.join(HOME, 'profiles', PROFILE)
-	const bridgeDir = path.join(profileDir, 'node_modules', 'dsh-in-zotero-bridge')
-	for (const rel of ['package.json', 'cordis.patch.yml', 'index.js', 'client.js', 'src/version.js', 'src/zoteroClient.js', 'src/metadata.js', 'src/prompts.js', 'src/sessions.js', 'src/translate.js', 'src/tools.js']) {
+	const bridgeDir = path.join(profileDir, 'node_modules', 'dsh-in-zotero')
+	for (const rel of ['package.json', 'cordis.patch.yml', 'index.js', 'client.js', 'src/version.js', 'src/connection.js', 'src/zoteroClient.js', 'src/metadata.js', 'src/prompts.js', 'src/sessions.js', 'src/translate.js', 'src/tools.js']) {
 		fs.mkdirSync(path.dirname(path.join(bridgeDir, rel)), { recursive: true })
 		fs.copyFileSync(path.join(ROOT, 'dsh-plugin', rel), path.join(bridgeDir, rel))
 	}
@@ -61,8 +61,8 @@ async function main() {
 		fs.writeFileSync(path.join(profileDir, 'package.json'), JSON.stringify({
 			name: `dsh-profile-${PROFILE}`,
 			private: true,
-			dependencies: { 'dsh-in-zotero-bridge': '0.2.0' },
-			dsh: { profile: { bundles: ['@deepseek-ai/dsh-base', '@deepseek-ai/dsh-web-app', 'dsh-in-zotero-bridge'] } },
+			dependencies: { 'dsh-in-zotero': '0.2.0' },
+			dsh: { profile: { bundles: ['@deepseek-ai/dsh-base', '@deepseek-ai/dsh-web-app', 'dsh-in-zotero'] } },
 		}, null, 2))
 		fs.writeFileSync(path.join(profileDir, 'cordis.patch.yml'), '[]\n')
 		fs.writeFileSync(path.join(profileDir, 'pnpm-workspace.yaml'), 'packages:\n  - .\n\nnodeLinker: hoisted\nautoInstallPeers: false\n')

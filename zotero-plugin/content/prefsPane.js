@@ -563,6 +563,116 @@
 		void refresh();
 	}
 
+	/** The standard-dsh bridge installer section: a target menulist (desktop
+	 * default / web — the choice is remembered) with Install / Uninstall
+	 * buttons acting on the selected target only. All state lives on disk (the
+	 * profile's bundle row + payload); the status line reports per-profile
+	 * install state and version freshness. The pref only remembers the last
+	 * UI selection — a failed install leaves no phantom state behind. */
+	function wireStandardDsh(doc) {
+		const menu = doc.getElementById('dsh-std-target');
+		const installBtn = doc.getElementById('dsh-std-install-btn');
+		const uninstallBtn = doc.getElementById('dsh-std-uninstall-btn');
+		if (!menu || !installBtn || !uninstallBtn || doc.getElementById('dsh-std-wired')) return;
+		const marker = doc.createElementNS('http://www.w3.org/1999/xhtml', 'span');
+		marker.id = 'dsh-std-wired';
+		marker.style.display = 'none';
+		(menu.parentNode || doc.documentElement).appendChild(marker);
+
+		const statusEl = doc.getElementById('dsh-std-status');
+		const PREF = 'extensions.zotero.dsh-in-zotero.dshInstallTarget';
+		const LABELS = { desktop: 'dsh 桌面版', web: 'dsh web' };
+		const api = () => window.Zotero?.DSHinZotero;
+		const show = (text) => { if (statusEl) statusEl.textContent = text ?? ''; };
+		const selected = () => (String(menu.value) === 'web' ? 'web' : 'desktop');
+
+		menu.addEventListener('command', () => {
+			try { Zotero.Prefs.set(PREF, selected(), true); } catch (e) { /* cosmetic */ }
+			syncLabels();
+			void paintInfo();
+		});
+
+		const syncLabels = () => {
+			installBtn.label = `安装到${LABELS[selected()]}`;
+			uninstallBtn.label = `从${LABELS[selected()]}卸载`;
+		};
+
+		const paintInfo = async () => {
+			if (typeof api()?.dshInstallInfo !== 'function') return;
+			try {
+				const info = await Promise.resolve(api().dshInstallInfo());
+				if (!info?.homeExists) {
+					show(`未检测到本机 dsh（${info?.home ?? '~/.dsh'} 不存在）。先安装并运行一次 dsh 桌面版或 dsh web，再回来安装连接插件。`);
+					uninstallBtn.disabled = true;
+					return;
+				}
+				const parts = [];
+				for (const t of info?.targets ?? []) {
+					if (!t.exists) {
+						parts.push(`${LABELS[t.profile] ?? t.profile}：未检测到 profile（${t.profile === 'web' ? '选中它点「安装」会按官方模板新建' : '请先安装并运行一次 dsh 桌面版'}）`);
+					}
+					else if (t.installed) {
+						parts.push(`${LABELS[t.profile] ?? t.profile}：已装 v${t.version}${t.stale ? '（插件已升级，重启 Zotero 后自动同步）' : '，随本插件自动同步'}`);
+					}
+					else {
+						parts.push(`${LABELS[t.profile] ?? t.profile}：未安装`);
+					}
+				}
+				show(`dsh 主目录 ${info.home}。${parts.join('；')}。`);
+				const sel = (info?.targets ?? []).find((t) => t.profile === selected());
+				uninstallBtn.disabled = !(sel?.installed);
+			}
+			catch (e) {
+				show(`状态检测失败：${e?.message ?? e}`);
+			}
+		};
+
+		installBtn.addEventListener('command', async () => {
+			if (typeof api()?.installBridgeToDsh !== 'function' || installBtn.disabled) return;
+			installBtn.disabled = true;
+			uninstallBtn.disabled = true;
+			show(`正在往${LABELS[selected()]}安装连接插件…`);
+			try {
+				const result = await Promise.resolve(api().installBridgeToDsh(selected()));
+				show(`已安装到${LABELS[selected()]}（v${result?.version ?? ''}）。dsh 桌面版正在运行时立即生效（热加载）；dsh web 重启后生效。之后在 dsh 里对话即可使用全部文献工具（未连接 Zotero 时它会自动帮你连通/安装）。`);
+			}
+			catch (e) {
+				show(`安装失败：${e?.message ?? e}`);
+			}
+			finally {
+				installBtn.disabled = false;
+				await paintInfo();
+			}
+		});
+
+		uninstallBtn.addEventListener('command', () => {
+			if (typeof api()?.uninstallBridgeFromDsh !== 'function' || uninstallBtn.disabled) return;
+			const ok = Services.prompt.confirm(window, '卸载 dsh 连接插件',
+				`将从${LABELS[selected()]}的 profile 移除 dsh-in-zotero（该 profile 的其他插件与配置不受影响）。\n\n继续？`);
+			if (!ok) return;
+			installBtn.disabled = true;
+			uninstallBtn.disabled = true;
+			show(`正在从${LABELS[selected()]}卸载…`);
+			void Promise.resolve(api().uninstallBridgeFromDsh(selected()))
+				.then(() => show(`已从${LABELS[selected()]}卸载。正在运行的 dsh 桌面版即时失效（热卸载）；dsh web 重启后失效。`))
+				.catch((e) => show(`卸载失败：${e?.message ?? e}`))
+				.finally(async () => {
+					installBtn.disabled = false;
+					await paintInfo();
+				});
+		});
+
+		// Restore the last selection (default desktop), then paint.
+		try {
+			const saved = String(Zotero.Prefs.get(PREF, true) ?? 'desktop');
+			menu.value = saved === 'web' ? 'web' : 'desktop';
+		}
+		catch (e) { menu.value = 'desktop'; }
+		if (!menu.value) menu.value = 'desktop';
+		syncLabels();
+		void paintInfo();
+	}
+
 	function wire(doc) {
 		const menu = doc.getElementById('dsh-mode-menu');
 		if (!menu || doc.getElementById('dsh-pane-wired')) return;
@@ -632,6 +742,7 @@
 		wireDirPickers(doc);
 		fillInstall(doc);
 		fillCleanup(doc);
+		wireStandardDsh(doc);
 		wireWish(doc);
 		wireUpdate(doc);
 		wireWps(doc);

@@ -22,6 +22,7 @@ const PAYLOAD = [
 	'index.js',
 	'client.js',
 	'src/version.js',
+	'src/connection.js',
 	'src/zoteroClient.js',
 	'src/metadata.js',
 	'src/prompts.js',

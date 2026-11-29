@@ -126,6 +126,19 @@ DSH.Bridge = (() => {
 
 	// ---------------------------------------------------------------- ops
 
+	/** Lightweight liveness probe for the standalone dsh plugin (installed in
+	 * the user's own dsh, it discovers Zotero by probing this op with a
+	 * candidate token): 200 + {ok} = connected, 403 = wrong token, and the
+	 * endpoint itself not existing = Zotero-side plugin missing. Deliberately
+	 * touches no library data (opStatus runs a search). */
+	async function opPing() {
+		return {
+			ok: true,
+			version: `${ctx.VERSION}`,
+			zoteroVersion: Zotero.version,
+		};
+	}
+
 	async function opStatus() {
 		// recursive=true: count EVERY collection, not just top-level ones (the
 		// non-recursive form filters on !parentKey — see opCollections).
@@ -1554,6 +1567,14 @@ DSH.Bridge = (() => {
 			installStatus: doc.getElementById('dsh-install-status')?.textContent?.slice(0, 120) ?? null,
 			installDisabled: doc.getElementById('dsh-install-bundled')?.disabled ?? null,
 			pickerReady: win.__dshPickerReady ?? null,
+			// The standard-dsh bridge installer section (0.1.30): the target
+			// selector plus the install/uninstall buttons and the status line.
+			stdTargetMenu: !!doc.getElementById('dsh-std-target'),
+			stdTargetValue: doc.getElementById('dsh-std-target')?.value ?? null,
+			stdInstallBtn: doc.getElementById('dsh-std-install-btn')?.label ?? null,
+			stdUninstallBtn: doc.getElementById('dsh-std-uninstall-btn')?.label ?? null,
+			stdUninstallDisabled: doc.getElementById('dsh-std-uninstall-btn')?.disabled ?? null,
+			stdStatus: doc.getElementById('dsh-std-status')?.textContent?.slice(0, 200) ?? null,
 		};
 		return out;
 	}
@@ -1667,7 +1688,20 @@ DSH.Bridge = (() => {
 		return { ok: true, ...await DSH.WPS.status() };
 	}
 
+	/** Test/diagnostic for the standard-dsh bridge installer (the settings
+	 * pane's 「标准 dsh 连接」 buttons). payload { action: 'status' (default) |
+	 * 'install' | 'uninstall', target?: 'desktop' (default) | 'web' } — same
+	 * code paths as the pane. */
+	async function opDebugDshInstall(payload = {}) {
+		const action = String(payload.action ?? 'status');
+		const target = String(payload.target ?? 'desktop');
+		if (action === 'install') return { ok: true, ...await DSH.DshInstall.install(target) };
+		if (action === 'uninstall') return { ok: true, ...await DSH.DshInstall.uninstall(target) };
+		return { ok: true, ...await DSH.DshInstall.info() };
+	}
+
 	const OPS = {
+		ping: opPing,
 		status: opStatus,
 		search: opSearch,
 		item: opItem,
@@ -1704,6 +1738,7 @@ DSH.Bridge = (() => {
 		'debug.update': opDebugUpdate,
 		'debug.httpserver': opDebugHttpServer,
 		'debug.wps': opDebugWps,
+		'debug.dshinstall': opDebugDshInstall,
 	};
 
 	function register() {

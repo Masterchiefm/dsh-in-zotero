@@ -83,7 +83,7 @@
 			</hbox>
 			<label class="dsh-hint">不启动任何进程，接入一个正在运行的 dsh web 实例。从其浏览器地址栏复制完整地址（必须带 ?token=…；token 过期后重新复制）。</label>
 			<label class="dsh-hint" id="dsh-attach-plugin-path">桥插件文件位置：…</label>
-			<label class="dsh-hint">要获得翻译与文献工具：把上述目录里的 dsh-in-zotero-bridge 文件夹复制到目标实例 profile 的 node_modules\ 下，并在其 package.json 的 dsh.profile.bundles 数组加入 "dsh-in-zotero-bridge"，重启目标实例；仅对话则无需此步。</label>
+			<label class="dsh-hint">要获得翻译与文献工具：把上述目录里的 dsh-in-zotero 文件夹复制到目标实例 profile 的 node_modules\ 下，并在其 package.json 的 dsh.profile.bundles 数组加入 "dsh-in-zotero"，重启目标实例；仅对话则无需此步。</label>
 		</vbox>
 
 		<hbox id="dsh-node-box" align="center">
@@ -135,6 +135,23 @@
 			<button id="dsh-cleanup-custom" label="删除本地 dsh 包目录" disabled="true"/>
 			<label class="dsh-hint" id="dsh-cleanup-custom-hint">这是你自己指定的目录，插件不替你做主：勾选确认后才会删除。若路径含 node_modules（npm 安装），也可改用 npm uninstall -g @deepseek-ai/dsh。</label>
 		</vbox>
+	</groupbox>
+
+	<groupbox>
+		<label><html:h2>标准 dsh 连接（反向连接）</html:h2></label>
+		<hbox align="center">
+			<label control="dsh-std-target" value="目标："/>
+			<menulist id="dsh-std-target" flex="1" style="max-width: 300px;">
+				<menupopup>
+					<menuitem value="desktop" label="dsh 桌面版（推荐）"/>
+					<menuitem value="web" label="dsh web（npm 安装版）"/>
+				</menupopup>
+			</menulist>
+			<button id="dsh-std-install-btn" label="安装"/>
+			<button id="dsh-std-uninstall-btn" label="卸载"/>
+		</hbox>
+		<label class="dsh-hint" id="dsh-std-status">正在检测本机标准 dsh…</label>
+		<label class="dsh-hint">把本插件的 dsh 端（dsh-in-zotero，即 zotero_* 工具集）装进你平时自己用的 dsh：装好后 dsh 桌面版 / dsh web 的对话会自动连接正在运行的 Zotero——检索文库、入库、改条目、读 PDF、写带引文的 Word 文档全部可用，还会在 Zotero 端插件缺失时自动帮你装好。dsh 桌面版正在运行时立即热加载生效；dsh web 需重启后生效；已安装的连接件随本插件升级自动同步（重启 dsh 生效）。想两边都装：装完一个再切换目标装另一个；卸载只作用于所选目标。</label>
 	</groupbox>
 
 	<groupbox>

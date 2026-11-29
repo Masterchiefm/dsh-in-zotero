@@ -1,7 +1,7 @@
 // Sidecar integration test (offline plumbing — no LLM needed):
 //
 //   1. seeds a throwaway DSH_HOME with a profile whose node_modules carries a
-//      physical copy of the dsh-in-zotero-bridge plugin (exactly what the
+//      physical copy of the dsh-in-zotero plugin (exactly what the
 //      Zotero plugin's seedProfile does),
 //   2. starts the mock Zotero bridge,
 //   3. boots `dsh web --port 0 --no-open` as a child process,
@@ -42,16 +42,16 @@ async function main() {
 	const home = fs.mkdtempSync(path.join(os.tmpdir(), 'dsh-in-zotero-test-'))
 	const profileName = 'zotero-test'
 	const profileDir = path.join(home, 'profiles', profileName)
-	const bridgeDir = path.join(profileDir, 'node_modules', 'dsh-in-zotero-bridge')
-	for (const rel of ['package.json', 'cordis.patch.yml', 'index.js', 'client.js', 'src/version.js', 'src/zoteroClient.js', 'src/metadata.js', 'src/prompts.js', 'src/sessions.js', 'src/translate.js', 'src/tools.js', 'src/word/zip.js', 'src/word/xml.js', 'src/word/htmlruns.js', 'src/word/docx.js', 'src/word/index.js']) {
+	const bridgeDir = path.join(profileDir, 'node_modules', 'dsh-in-zotero')
+	for (const rel of ['package.json', 'cordis.patch.yml', 'index.js', 'client.js', 'src/version.js', 'src/connection.js', 'src/zoteroClient.js', 'src/metadata.js', 'src/prompts.js', 'src/sessions.js', 'src/translate.js', 'src/tools.js', 'src/word/zip.js', 'src/word/xml.js', 'src/word/htmlruns.js', 'src/word/docx.js', 'src/word/index.js']) {
 		fs.mkdirSync(path.dirname(path.join(bridgeDir, rel)), { recursive: true })
 		fs.copyFileSync(path.join(ROOT, 'dsh-plugin', rel), path.join(bridgeDir, rel))
 	}
 	fs.writeFileSync(path.join(profileDir, 'package.json'), JSON.stringify({
 		name: `dsh-profile-${profileName}`,
 		private: true,
-		dependencies: { 'dsh-in-zotero-bridge': '0.2.0' },
-		dsh: { profile: { bundles: ['@deepseek-ai/dsh-base', '@deepseek-ai/dsh-web-app', 'dsh-in-zotero-bridge'] } },
+		dependencies: { 'dsh-in-zotero': '0.2.0' },
+		dsh: { profile: { bundles: ['@deepseek-ai/dsh-base', '@deepseek-ai/dsh-web-app', 'dsh-in-zotero'] } },
 	}, null, 2))
 	fs.writeFileSync(path.join(profileDir, 'cordis.patch.yml'), '[]\n')
 	fs.writeFileSync(path.join(profileDir, 'pnpm-workspace.yaml'), 'packages:\n  - .\n\nnodeLinker: hoisted\nautoInstallPeers: false\n')

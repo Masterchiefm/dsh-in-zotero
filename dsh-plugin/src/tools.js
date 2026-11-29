@@ -3,7 +3,7 @@
 // Zotero database is only ever touched by Zotero itself. Tool shapes follow
 // dsh-zot-library's library_* tools, with numeric Zotero ids as handles.
 
-import { call } from './zoteroClient.js'
+import { call, getConnection } from './zoteroClient.js'
 import {
   detectIdentifiers, lookupDoi, lookupArxiv, lookupIsbn, lookupPmid,
   searchCrossref, titleScore, openAlexAbstract,
@@ -70,10 +70,24 @@ export function createTools({ logger = console } = {}) {
   return [
     makeTool({
       name: 'zotero_status',
-      description: '检查与用户正在运行的 Zotero 的连接并返回文库概况（条目数、分类数、Zotero 版本）。调用任何其他 zotero_* 工具报错「无法连接 Zotero」时，先用它确认连通性，并把结果如实告知用户。',
+      description: '检查与用户正在运行的 Zotero 的连接并返回文库概况（条目数、分类数、Zotero 版本）。未连接时按连接状态给出原因与下一步：Zotero 未运行（先启动/唤醒它）、未装 Zotero 端插件（按系统提示词里的安装手册装）、令牌过期（等 Zotero 重启）。调用任何其他 zotero_* 工具报错「无法连接 Zotero」时，先用它确认连通性，并把结果如实告知用户。',
       properties: {},
       async execute() {
-        return call('status', {}, { timeoutMs: 15_000 })
+        const snapshot = await getConnection().snapshot({ force: true })
+        if (!snapshot.connected) {
+          throw Object.assign(new Error(snapshot.detail), { code: `zotero/${snapshot.state}` })
+        }
+        const status = await call('status', {}, { timeoutMs: 15_000 })
+        return {
+          ...status,
+          connection: {
+            mode: snapshot.mode,
+            port: snapshot.port,
+            profileDir: snapshot.profileDir,
+            pluginVersion: snapshot.pluginVersion,
+            zoteroVersion: snapshot.zoteroVersion || status.zoteroVersion,
+          },
+        }
       },
     }),
     makeTool({
