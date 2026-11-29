@@ -229,9 +229,9 @@ npm run build             # 改了 dsh-plugin/** 或 zotero-plugin/content/** �
 7. **word 写文档**：真实 `word/index.js` 代码 + 环境变量通道打活桥 → `/tmp/word-e2e-linux.docx`（APA 引文域 + 书目 1 条），
    zip 层断言 custom.xml 根命名空间 = `custom-properties`（坑 45 回归）。
 8. **WPS**：`wps.status`（Linux 检测 `/opt/kingsoft/wps-office`）/ `wps.fix`（jsaddons 落 `~/.local/share/Kingsoft/wps/jsaddons`
-   + publish.xml，healthy）通过；**GUI 选项卡现场验证未完成**——WSLg 会话管理不稳定（RAIL 窗口随 wsl.exe 会话生死、
-   `import -window root`/`xwd -root` 在 WSLg 下挂死/超时、WPS 首启 EULA 已用 computer-use 过掉一次，之后 wpsoffice 静默死）。
-   机制层证据充分（官方文档、jsapi .so 在位、安装落位正确），留给用户在 WSLg 正常时打开一次 WPS 文字点掉信任弹窗即可。
+   + publish.xml，healthy）通过；**GUI 选项卡已由用户现场验证通过（2026-11-29）**：信任弹窗点掉后
+   「zotero citation in WPS」选项卡正常出现。agent 侧的 WSLg 自动化路线仍不稳（RAIL 窗口随 wsl.exe 会话生死、
+   `import -window root`/`xwd -root` 在 WSLg 下挂死/超时、wpsoffice 曾静默死）——GUI 验证留给用户最省事。
 9. Windows 回归：离线全套（word 70/70、wps 42/42、dshinstall、sidecar、standalone、installer）全过；正在运行的
    Windows Zotero ping 200（未重启、未触碰）。
 
