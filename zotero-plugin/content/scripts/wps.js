@@ -635,7 +635,7 @@ DSH.WPS = (() => {
 				const provided = searchParams ? searchParams.get('t') : '';
 				if (!provided || provided !== token()) {
 					Zotero.debug('dsh-in-zotero: wps bridge call with bad token');
-					return [403, CORS_HEADERS, JSON.stringify({ ok: false, error: { code: 'zotero/bad-token', message: 'WPS 加载项与 Zotero 插件的配对已失效，请在 Zotero 设置里点「一键修复 WPS Zotero 引用」。' } })];
+					return [403, CORS_HEADERS, JSON.stringify({ ok: false, error: { code: 'zotero/bad-token', message: 'WPS 加载项与 Zotero 插件的配对已失效，请在 Zotero 设置里点「一键安装 WPS Zotero 引用插件」。' } })];
 				}
 				try {
 					// handler 返回 { status, body, raw }；raw 表示 body 已是 JSON 文本

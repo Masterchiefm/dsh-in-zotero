@@ -521,7 +521,7 @@
 				const s = await Promise.resolve(api().wpsStatus());
 				if (statusEl) {
 					statusEl.textContent = !s?.wps
-						? '没有检测到 WPS 文字。安装 WPS（https://www.wps.cn）后再点「一键修复」。'
+						? '没有检测到 WPS 文字。安装 WPS（https://www.wps.cn）后再点「一键安装」。'
 						: s.healthy
 							? `状态正常：WPS ${s.wps.version || ''}，加载项 v${s.addon?.version ?? ''}。`
 							: `需要修复：${(s.issues ?? []).join('；')}。`;

@@ -91,9 +91,9 @@ ZW.Protocol = (function () {
 	}
 
 	const MESSAGES = {
-		unpaired: '这个加载项还没有和 Zotero 配对。请在 Zotero 里打开「设置 → dsh-in-zotero → WPS 文字引用」，点「一键修复 WPS Zotero 引用」，然后重启 WPS。',
-		expired: 'WPS 引用加载项与 Zotero 插件的配对已失效（重装过 Zotero 或本插件后会出现）。请在 Zotero 的「设置 → dsh-in-zotero」里点「一键修复 WPS Zotero 引用」，然后重启 WPS。',
-		offline: '无法连接 Zotero。请确认 Zotero 正在运行；如果它刚被重装、或关闭了本地通信服务，也会出现这个提示——在 Zotero 的「设置 → dsh-in-zotero」里点「一键修复 WPS Zotero 引用」通常可以解决。',
+		unpaired: '这个加载项还没有和 Zotero 配对。请在 Zotero 里打开「设置 → dsh-in-zotero → WPS 文字引用」，点「一键安装 WPS Zotero 引用插件」，然后重启 WPS。',
+		expired: 'WPS 引用加载项与 Zotero 插件的配对已失效（重装过 Zotero 或本插件后会出现）。请在 Zotero 的「设置 → dsh-in-zotero」里点「一键安装 WPS Zotero 引用插件」，然后重启 WPS。',
+		offline: '无法连接 Zotero。请确认 Zotero 正在运行；如果它刚被重装、或关闭了本地通信服务，也会出现这个提示——在 Zotero 的「设置 → dsh-in-zotero」里点「一键安装 WPS Zotero 引用插件」通常可以解决。',
 	};
 
 	function startHeartbeat(docId) {

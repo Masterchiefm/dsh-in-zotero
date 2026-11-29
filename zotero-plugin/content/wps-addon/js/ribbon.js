@@ -41,7 +41,7 @@ function aboutText() {
 		+ '加载项版本 ' + (config.addonVersion || '?') + (config.pluginVersion ? ' · 插件版本 ' + config.pluginVersion : '') + '\n\n'
 		+ '在 WPS 文字里插入/编辑引文、参考文献表，与 Word 版 Zotero 插件读写同一种文档格式，\n'
 		+ '同一份文档可以在 Word 与 WPS 之间接着写。引文样式、条目数据都来自你正在运行的 Zotero。\n\n'
-		+ '遇到问题：在 Zotero 的「设置 → dsh-in-zotero → WPS 文字引用」里点「一键修复 WPS Zotero 引用」。';
+		+ '遇到问题：在 Zotero 的「设置 → dsh-in-zotero → WPS 文字引用」里点「一键安装 WPS Zotero 引用插件」。';
 }
 
 function GetImage(control) {
