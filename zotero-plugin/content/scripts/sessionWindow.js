@@ -33,7 +33,7 @@
 // mode. Tab-following is silent — no rebinding toasts.
 
 DSH.SessionWindow = (() => {
-	const { log, prefGet, prefGetJSON, prefSetJSON, toast } = DSH.Util;
+	const { log, prefGet, prefSet, prefGetJSON, prefSetJSON, toast } = DSH.Util;
 
 	const TAB_TYPE = 'dsh-session';
 	const PANEL_HOST_ID = 'dsh-panel-host';
@@ -867,6 +867,17 @@ DSH.SessionWindow = (() => {
 		catch (e) { return 0; }
 	}
 
+	/** 是否真正可见。几何高度之外还要确认 deck 叠放：详情栏宿主的 pkg 位于
+	 * item-pane deck 的 item-details 里，切分类后 deck 会切到 message 面板
+	 * ——叠放状态下几何测量仍报告正高度（实弹：rectH 594 而用户看到的是
+	 * 消息面板），视觉上完全被覆盖。 */
+	function dockVisible(pkg) {
+		if (!pkg?.isConnected || sectionRectHeight(pkg) <= 0) return false;
+		const deck = pkg.closest?.('deck');
+		if (deck?.selectedPanel && !deck.selectedPanel.contains(pkg)) return false;
+		return true;
+	}
+
 	/** True while the library tab is active (its item pane can host the
 	 * no-selection fallback). */
 	function activeIsLibrary() {
@@ -877,10 +888,15 @@ DSH.SessionWindow = (() => {
 
 	/** Persist the host the user last chose — surface() restores it after a
 	 * restart, so a details-pane user pressing the wake button lands back in
-	 * the details pane instead of the default floating panel. */
+	 * the details pane instead of the default floating panel. Gecko flushes
+	 * prefs lazily — without an explicit savePrefFile a force-kill (deploy
+	 * loop!) loses the write entirely (实弹：lastHost 键在 prefs.js 里消失). */
 	function rememberHost(host) {
 		state.lastHost = host;
-		try { prefSet('lastHost', host); } catch (e) { /* cosmetic */ }
+		try { prefSet('lastHost', host); }
+		catch (e) { log('lastHost prefSet failed', e?.message ?? e); }
+		try { Services.prefs.savePrefFile(null); }
+		catch (e) { log('prefs flush failed', e?.message ?? e); }
 	}
 
 	function rememberedHost() {
@@ -1015,7 +1031,7 @@ DSH.SessionWindow = (() => {
 				const bodyEl = el.querySelector('[data-type="body"]');
 				const dockedHere = bodyEl && state.section?.pkg?.isConnected
 					&& bodyEl.contains(state.section.browser);
-				const dockedVisible = dockedHere && sectionRectHeight(state.section.pkg) > 0;
+				const dockedVisible = dockedHere && dockVisible(state.section.pkg);
 				if (dockedVisible) {
 					hideItemPaneFallback(); // belt & suspenders: keep Zotero's deck live
 					// 空白宿主兜底 + 回到当前会话（见 ensurePageAndSession）
@@ -1141,7 +1157,7 @@ DSH.SessionWindow = (() => {
 		const pageLoaded = (state.browser?.currentURI?.spec ?? 'about:blank') !== 'about:blank';
 		const healthy = pageLoaded
 			&& state.section?.pkg?.isConnected
-			&& sectionRectHeight(state.section.pkg) > 0;
+			&& dockVisible(state.section.pkg);
 		if (!healthy) {
 			const ok = await dockSectionIntoActive({ reveal: true });
 			if (!ok) {
@@ -1554,7 +1570,7 @@ DSH.SessionWindow = (() => {
 					const pageMissing = (state.browser?.currentURI?.spec ?? 'about:blank') === 'about:blank';
 					if (state.host === 'section' && !state.sectionDocking
 						&& (pageMissing
-							|| !(state.section?.pkg?.isConnected && sectionRectHeight(state.section.pkg) > 0))) {
+							|| !(state.section?.pkg?.isConnected && dockVisible(state.section.pkg)))) {
 						void dockSectionIntoActive({ reveal: false });
 					}
 					// Collection watch (every tick ≈ 2 s): when the user moves around

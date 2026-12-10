@@ -1165,16 +1165,22 @@ DSH.Bridge = (() => {
 			return { ok: true, located: true };
 		}
 		if (payload.paneMsg) {
-			// 真实复现「切换分类」：重走 Zotero 自己的分类选择处理器（重建
-			// itemsView、清空选中、itemPane 切 message 视图——与 GUI 切分类同一下游）
+			// 真实复现「切换分类」：操作 collectionTree 选中另一行（与 GUI 点击
+			// 同一下游——itemsView 重建、选中清空、itemPane 切 message 视图）
 			try {
 				const pane = Zotero.getActiveZoteroPane();
-				await pane.onCollectionSelected();
+				const tree = pane.collectionTree ?? pane.collectionsView;
+				if (!tree || typeof tree.selection?.select !== 'function') return { ok: false, error: 'no tree' };
+				const rowCount = tree.rowCount ?? tree.view?.rowCount ?? 0;
+				const current = typeof tree.selection.pivot === 'number' ? tree.selection.pivot : -1;
+				const target = current === 0 ? (rowCount > 1 ? 1 : 0) : 0;
+				await tree.selection.select(target);
 				const deck = pane.document?.getElementById('zotero-item-pane-content');
-				return { ok: true, deckIndex: deck?.selectedIndex ?? null };
+				return { ok: true, from: current, to: target, rowCount, deckIndex: deck?.selectedIndex ?? null };
 			}
 			catch (e) { return { ok: false, error: String(e) }; }
 		}
+		const mode = payload.mode === 'reader' ? 'reader' : 'list';
 		if (payload.host === 'hide') {
 			// Walks the exact same path as the panel's × button — hide only.
 			try { DSH.SessionWindow.setHost(null); }
@@ -1317,6 +1323,7 @@ DSH.Bridge = (() => {
 				})(),
 			},
 			current: s.current ?? null,
+			lastHostPref: String(Zotero.Prefs.get('extensions.zotero.dsh-in-zotero.lastHost', true) ?? ''),
 			browserSrc: browser?.getAttribute('src') ?? null,
 			// The frozen-page probe: an inactive docShell throttles the page's
 			// timers (ui.report dies). Paired with the ui.age above.
