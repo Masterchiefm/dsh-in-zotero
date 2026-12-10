@@ -82,7 +82,13 @@ node dsh-plugin/scripts/install-to-zotero.mjs --check
 
 **入口**：文献列表工具栏（「新建条目 / 通过标识符添加条目 / …」按钮组的最后）。
 
-点击弹出**悬浮窗**形态的 dsh 原生对话界面：窗口可拖动/缩放/收起，窄宽度下 dsh 的会话列表自动折叠（页内抽屉可展开）。每次打开都新建并绑定一个 dsh 会话；dsh 只在首次点击时整页加载一次，之后常驻（sidecar 与页面都保活，重复点击秒开、无 loading 闪屏）。
+点击弹出**悬浮窗**形态的 dsh 原生对话界面：窗口可拖动/缩放/收起（收起成一条后，原按钮变为向下箭头，点击即展开），窄宽度下 dsh 的会话列表自动折叠（页内抽屉可展开）。每次打开都新建并绑定一个 dsh 会话；dsh 只在首次点击时整页加载一次，之后常驻（sidecar 与页面都保活，重复点击秒开、无 loading 闪屏）。
+
+会话界面有**三种宿主**，随时一键切换、会话不中断（顶栏按钮）：
+
+- **悬浮窗**（默认）——浮在文库上方，可拖动/缩放/收起；
+- **完整标签页**——占据整个 Zotero 标签区；
+- **右侧详情栏**——嵌进条目详情栏的自定义栏目，读 PDF 时对话就在文献右侧；随激活标签页自动跟随（文库页选中条目、阅读页读文献，会话界面就出现在那一侧，并自动滚动到栏目位置）。文库页没有选中条目也能停靠（聊天暂占详情栏区域，选中条目后无缝让位给条目详情）。
 
 <img src="screenshots/floating-panel.png" width="760" alt="悬浮对话窗">
 
@@ -132,7 +138,7 @@ dsh 获得 21 个 `zotero_*` 工具：检索、读全文（真实路径）、改
 
 - **自动连接正在运行的 Zotero**：免任何配置——连接件自动扫描 Zotero profile 里的桥接令牌与端口并完成握手；Zotero 没开时它会告诉你先打开
 - **Zotero 端插件缺失时自动补装**：内置安装手册让 dsh 自动下载 xpi（GitHub 直连 → ghfast.top / gh-proxy.com 镜像 → 克隆源码构建逐级回退）并装进 Zotero，装好自动验证连通
-- **全部 zotero_* 工具开箱可用**：检索、入库、改元数据、读 PDF、批注、定位高亮、写带引文的 Word 文档、修 WPS 引用……与 Zotero 内嵌会话完全同一套工具
+- **全部 zotero_* 工具开箱可用**：检索、入库、改元数据、读 PDF、批注、定位高亮、写带引文的 Word 文档……与 Zotero 内嵌会话完全同一套工具
 
 **三种安装方式任选**：
 
@@ -154,11 +160,11 @@ dsh 桌面版正在运行时安装/升级**热加载即时生效**（无需重�
 
 每周自动检查 GitHub Release，发现新版本自动下载安装（GitHub 直连失败时自动走 CDN 镜像），重启 Zotero 生效；也可在设置里关闭，手动从 Releases 页下载。
 
-### WPS 文字里的 Zotero 引用（0.1.24 新增）
+### WPS 文字里的 Zotero 引用（0.1.24 新增；0.1.36 起独立为专门插件）
 
-给 WPS 文字装上与 Word 版同款的 Zotero 引用：WPS 里出现「Zotero」选项卡（添加/编辑引文、插入笔记/批注、添加/编辑参考文献列表、文档首选项、刷新、取消引文链接），保存出来的文档格式与 Word 版互通（在 Word 和 WPS 之间来回改都能识别）。走 WPS 官方 JS 加载项通道——**个人版可用、不需要 VBA、不联网、不需要管理员权限**。
+WPS 引用功能从 0.1.36 起移入专门的 Zotero 插件 **[WPS Citation](https://github.com/Masterchiefm/wps-citation)**（仓库与本插件相邻）：它给 WPS 文字装上「zotero citation in WPS」选项卡（添加/编辑引文、参考文献列表、笔记、批注、刷新等），文档格式与 Word 版互通——个人版可用、不需要 VBA。本插件的设置面板仍保留一行指引。
 
-**入口**：Zotero 设置 → dsh-in-zotero → 「WPS 文字引用」→ 一键修复；agent（dsh 对话里）也可以直接让它「修复 WPS 引用」（`zotero_wps_fix` 工具）。装完重启 WPS，首次加载时 WPS 会问一次「是否信任该加载项」，点「确定」即可。
+**入口**：安装 WPS Citation 插件即可——插件启动时自动检测 WPS 并装好引用加载项（设置面板可看状态/卸载/重装）。dsh 对话里的 agent 也会帮用户从 [GenePad/wps-citation](https://github.com/GenePad/wps-citation) 下载安装（0.1.36 起不再有 `zotero_wps_fix` 工具）；要生成带引文的 Word 文档仍然直接用 `zotero_word_write`。
 
 ### 让 AI 直接写带引文的 Word 文档（0.1.25 新增）
 
@@ -232,8 +238,7 @@ npm run check            # 全部 JS 语法检查
 npm run test:sidecar     # 离线集成：sidecar 启动 / RPC / 插件路由 / 工具直调（含真实 DOI 联网检索）
 npm run test:standalone  # 独立运行模式：Zotero 发现/探测/重发现 + 工具直调 + 提示词形态 + 真引擎无 env 冒烟
 npm run test:dshinstall  # 标准 dsh 安装器：manifest 手术 / 模板预建 / 幂等 / 版本同步 / 卸载
-node tests/word.test.mjs # docx 引擎全套（zip/XML/域/书目/偏好/DSL）
-node tests/wps.test.mjs  # WPS 加载项（html 转换交叉校验等）
+node tests/word.test.mjs # docx 引擎全套（zip/XML/域/书目/偏好/DSL；相邻 WPS-Citation 仓库存在时含 html 摊平交叉校验）
 node tests/sidecar-live.test.mjs     # 真模型实测（嵌入模式）：创建会话 + 元数据任务 + 翻译流
 node tests/standalone-live.test.mjs  # 真模型实测（独立模式）：web profile 无 env 引导 + 元数据任务真实写回 + 会话档案解档
 node tests/zotero-live.test.mjs      # 对运行中的 Zotero 实测 /dsh-bridge/* 全部端点（含 locate 定位，读写测试条目后清理）
@@ -269,7 +274,7 @@ node tests/zotero-live.test.mjs      # 对运行中的 Zotero 实测 /dsh-bridge
 zotero-plugin/      → 打包为 .xpi 的 Zotero 插件（bootstrap + chrome 脚本；dshInstall.js 负责反向安装）
 dsh-plugin/         → dsh 端连接件（host: 工具/路由/提示词；client: 页面桥；connection: 独立运行时的 Zotero 反向发现）
 scripts/            → 构建 / 语法检查 / 运行时安装（纯 Node，零依赖）
-tests/              → mock Zotero 桥 + 离线/实机测试（sidecar / standalone / word / wps）
+tests/              → mock Zotero 桥 + 离线/实机测试（sidecar / standalone / word）
 AGENTS.md           → 面向 AI 代理/贡献者的实机开发指南（踩坑全集）
 update.json         → Zotero 原生插件更新清单（CI 维护）
 ```

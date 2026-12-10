@@ -1149,16 +1149,39 @@ DSH.Bridge = (() => {
 	// ---------------------------------------------------------------- endpoint plumbing
 
 	/** Test/diagnostic trigger: open the session surface like the wake buttons
-	 * do. `host` optionally forces 'panel' or 'tab'. */
+	 * do. `host` optionally forces 'panel', 'tab' or 'section' (详情栏).
+	 * `deselect`/`deselectOnly` clear the items-view selection first — the
+	 * deterministic driver for the details-pane no-selection fallback path. */
 	async function opDebugOpen(payload = {}) {
-		const mode = payload.mode === 'reader' ? 'reader' : 'list';
+		if (payload.deselect || payload.deselectOnly) {
+			try { Zotero.getActiveZoteroPane()?.itemsView?.selection?.clearSelection(); }
+			catch (e) { /* best effort */ }
+			if (payload.deselectOnly) return { ok: true, deselected: true };
+		}
+		if (payload.locate) {
+			// 唤醒按钮在详情栏宿主的语义（快速定位）的直接探针
+			try { await DSH.SessionWindow.focusSection(); }
+			catch (e) { /* best effort */ }
+			return { ok: true, located: true };
+		}
+		if (payload.paneMsg) {
+			// 真实复现「切换分类」：重走 Zotero 自己的分类选择处理器（重建
+			// itemsView、清空选中、itemPane 切 message 视图——与 GUI 切分类同一下游）
+			try {
+				const pane = Zotero.getActiveZoteroPane();
+				await pane.onCollectionSelected();
+				const deck = pane.document?.getElementById('zotero-item-pane-content');
+				return { ok: true, deckIndex: deck?.selectedIndex ?? null };
+			}
+			catch (e) { return { ok: false, error: String(e) }; }
+		}
 		if (payload.host === 'hide') {
 			// Walks the exact same path as the panel's × button — hide only.
 			try { DSH.SessionWindow.setHost(null); }
 			catch (e) { DSH.Util.log('debug setHost failed', e); }
 			return { ok: true, triggered: true, hidden: true };
 		}
-		if (payload.host === 'tab' || payload.host === 'panel') {
+		if (payload.host === 'tab' || payload.host === 'panel' || payload.host === 'section') {
 			try { DSH.SessionWindow.setHost(payload.host); }
 			catch (e) { DSH.Util.log('debug setHost failed', e); }
 		}
@@ -1197,8 +1220,119 @@ DSH.Bridge = (() => {
 			host: s.host,
 			panelVisible: s.panel ? s.panel.root.getAttribute('hidden') !== 'true' : false,
 			tabID: s.tab?.id ?? null,
+			section: {
+				supported: !!Zotero.ItemPaneManager?.registerSection,
+				registered: !!DSH.SessionWindow.ensureSectionRegistered?.done,
+				pkgConnected: !!s.section?.pkg?.isConnected,
+				browserConnected: !!s.section?.browser?.isConnected,
+				lastDockProbe: s.lastDockProbe ?? null,
+				browserInActiveTab: (() => {
+					const b = s.section?.browser;
+					if (!b) return null;
+					const details = b.closest?.('item-details');
+					if (!details) return null;
+					const win = Zotero.getMainWindow();
+					if (!win) return null;
+					return details.id === 'zotero-item-details'
+						? (win.Zotero_Tabs.selectedType === 'library')
+						: (details.dataset?.tabId === String(win.Zotero_Tabs.selectedID));
+				})(),
+				// DOM census of every section instance (library + reader tabs):
+				// existence, visibility, docked package — the ground truth for
+				// "switched to 详情栏 but nothing showed" reports. NOTE: data-pane
+				// carries the NAMESPACED paneID registerSection returned.
+				elems: (() => {
+					const win = Zotero.getMainWindow();
+					if (!win) return null;
+					const pane = DSH.SessionWindow.ensureSectionRegistered?.id;
+					if (!pane) return [];
+					return [...win.document.querySelectorAll('item-pane-custom-section')]
+						.filter(el => el.dataset.pane === pane)
+						.map((el) => {
+							const details = el.closest('item-details');
+							return {
+								details: details ? (details.id || `tab:${details.dataset?.tabId}`) : null,
+								hidden: !!el.hidden,
+								open: !!el.querySelector('collapsible-section')?.open,
+								rectH: Math.round(el.getBoundingClientRect().height),
+								rectTop: Math.round(el.getBoundingClientRect().top),
+								bodyChildren: el.querySelectorAll('[data-type="body"] > *').length,
+								hasPkg: !!el.querySelector('.dsh-section-package'),
+							};
+						});
+				})(),
+				// No-selection fallback home inside the library item pane.
+				fallback: (() => {
+					const win = Zotero.getMainWindow();
+					if (!win) return null;
+					const fb = win.document.querySelector('#zotero-item-pane > .dsh-itempane-fallback');
+					if (!fb) return null;
+					return {
+						hidden: !!fb.hidden,
+						rectH: Math.round(fb.getBoundingClientRect().height),
+						deckHidden: !!win.document.getElementById('zotero-item-pane-content')?.hidden,
+						deckIndex: win.document.getElementById('zotero-item-pane-content')?.selectedIndex ?? null,
+						hasPkg: !!fb.querySelector('.dsh-section-package'),
+					};
+				})(),
+				selectedTab: (() => {
+					const win = Zotero.getMainWindow();
+					if (!win) return null;
+					return { id: win.Zotero_Tabs.selectedID, type: win.Zotero_Tabs.selectedType };
+				})(),
+				registry: (() => {
+					try {
+						const data = Zotero.ItemPaneManager?.customSectionData;
+						return { updateID: data?.updateID, paneIDs: (data?.options ?? []).map(o => o.paneID) };
+					}
+					catch (e) { return { error: String(e) }; }
+				})(),
+				itemDetails: (() => {
+					const win = Zotero.getMainWindow();
+					if (!win) return null;
+					return [...win.document.querySelectorAll('item-details')].map((el) => ({
+						id: el.id || null,
+						tab: el.dataset?.tabId ?? null,
+						hasItem: !!el.item,
+						initialized: !!el.initialized,
+						customPanes: el.getCustomPanes?.().map(p => p.dataset.pane) ?? null,
+					}));
+				})(),
+				// Why a dock might land in an invisible body: the whole reader
+				// context pane (splitters/box attrs) or the item/notes deck.
+				ctxChain: (() => {
+					const win = Zotero.getMainWindow();
+					if (!win) return null;
+					const doc = win.document;
+					const g = (id) => doc.getElementById(id);
+					return {
+						ctxCollapsed: win.ZoteroContextPane ? !!win.ZoteroContextPane.collapsed : null,
+						splitterState: g('zotero-context-splitter')?.getAttribute('state'),
+						splitterStackedState: g('zotero-context-splitter-stacked')?.getAttribute('state'),
+						boxCollapsed: g('zotero-context-pane')?.getAttribute('collapsed'),
+						innerCollapsed: g('zotero-context-pane-inner')?.getAttribute('collapsed'),
+						ctxRectH: Math.round(g('zotero-context-pane')?.getBoundingClientRect().height ?? -1),
+						layout: Zotero.Prefs.get('layout'),
+					};
+				})(),
+			},
 			current: s.current ?? null,
 			browserSrc: browser?.getAttribute('src') ?? null,
+			// The frozen-page probe: an inactive docShell throttles the page's
+			// timers (ui.report dies). Paired with the ui.age above.
+			docShell: browser ? {
+				isActive: browser.docShell?.isActive ?? null,
+				docShellIsActive: (() => { try { return !!browser.docShellIsActive; } catch (e) { return null; } })(),
+				ctxActive: browser.browsingContext?.isActive ?? null,
+			} : null,
+			selection: (() => {
+				try {
+					const sel = Zotero.getActiveZoteroPane()?.itemsView?.selection;
+					if (!sel) return null;
+					return { count: sel.count ?? sel.size ?? null, selected: sel.selected ? [...sel.selected].slice(0, 3) : null };
+				}
+				catch (e) { return 'ERR ' + (e?.message ?? e); }
+			})(),
 		};
 		try {
 			// Computed display — the ground truth for "did it actually hide"
@@ -1221,6 +1355,9 @@ DSH.Bridge = (() => {
 						class: (b.getAttribute('class') || '').split(' ').find(c => c !== 'dsh-strip-button') || '',
 					})),
 					cursors: buttons.map(b => win.getComputedStyle(b).cursor),
+					// The no-drag guard against Zotero's titlebar drag rows —
+					// resolved value proves the CSS applied.
+					windowDragging: win.getComputedStyle(s.panel.root).getPropertyValue('-moz-window-dragging') || null,
 					selectorLabel: String(s.panel.strip.selector.label ?? ''),
 					hostIcon: (() => {
 						const btn = s.panel.strip.root.querySelector('.dsh-host-switch');
@@ -1637,57 +1774,6 @@ DSH.Bridge = (() => {
 		return { ok: true, ...Zotero.DSHinZotero.httpServerStatus() };
 	}
 
-	// --- WPS 文字引用加载项 ------------------------------------------------------
-
-	/** 状态 → 给人看的一句话（设置面板与 agent 工具共用）。 */
-	function wpsStatusText(status) {
-		if (!status.wps) return '没有检测到 WPS 文字。';
-		if (status.healthy) return `WPS 文字引用加载项工作正常（WPS ${status.wps.version || ''}，加载项 v${status.addon.version}）。`;
-		return `WPS 文字引用需要修复：${status.issues.join('；')}。`;
-	}
-
-	/** 修复之后用户要做的事（文案只讲动作，不讲内部文件）。 */
-	function wpsNextSteps(changed) {
-		return [
-			'完全退出 WPS（关掉所有 WPS 窗口），然后重新打开',
-			changed ? '打开文档时 WPS 会弹一次「加载项“zotero-in-wps”首次加载，是否信任？」（升级后是「已经被修改，是否继续加载？」）——点「确定」' : null,
-			'在 WPS 文字里打开一个文档，功能区里会出现「zotero citation in WPS」选项卡：添加/编辑引文、添加/编辑参考文献列表、插入笔记、插入批注、文档首选项、刷新等',
-			'插引文时弹出的选择窗口属于 Zotero，操作期间保持 Zotero 在运行',
-		].filter(Boolean);
-	}
-
-	async function opWpsStatus() {
-		const status = await DSH.WPS.status();
-		return { ...status, message: wpsStatusText(status) };
-	}
-
-	/** 一键修复：安装/更新加载项并重写登记；内容已正确时不动文件（不触发 WPS 的
-	 * 「已修改」确认）。payload { force?: bool } 强制重写。修不了时抛带原因的错误
-	 * （没装 WPS、文件写不进去），agent 工具和设置面板拿到的都是同一句话。 */
-	async function opWpsFix(payload = {}) {
-		const result = await DSH.WPS.install({ force: payload.force === true });
-		if (!result.ok) throw fail(result.code ?? 'zotero/wps-repair-failed', result.message);
-		if (result.changed) result.message += ' 重启 WPS 后生效。';
-		result.nextSteps = wpsNextSteps(result.changed);
-		return result;
-	}
-
-	async function opWpsUninstall() {
-		const result = await DSH.WPS.uninstall();
-		result.nextSteps = ['重启 WPS 后「zotero citation in WPS」选项卡消失'];
-		return result;
-	}
-
-	/** Test/diagnostic for the WPS add-in. payload { action: 'status' (default) |
-	 * 'install' | 'uninstall', force?: bool } — same code paths as the settings
-	 * pane's button and the agent tool. */
-	async function opDebugWps(payload = {}) {
-		const action = String(payload.action ?? 'status');
-		if (action === 'install') return { ok: true, ...await DSH.WPS.install({ force: payload.force === true }) };
-		if (action === 'uninstall') return { ok: true, ...await DSH.WPS.uninstall() };
-		return { ok: true, ...await DSH.WPS.status() };
-	}
-
 	/** Test/diagnostic for the standard-dsh bridge installer (the settings
 	 * pane's 「标准 dsh 连接」 buttons). payload { action: 'status' (default) |
 	 * 'install' | 'uninstall', target?: 'desktop' (default) | 'web' } — same
@@ -1721,9 +1807,6 @@ DSH.Bridge = (() => {
 		'reader.locate': opReaderLocate,
 		'reader.annotate': opReaderAnnotate,
 		notes: opNotes,
-		'wps.status': opWpsStatus,
-		'wps.fix': opWpsFix,
-		'wps.uninstall': opWpsUninstall,
 		'debug.open': opDebugOpen,
 		'debug.state': opDebugState,
 		'debug.detect': opDebugDetect,
@@ -1737,7 +1820,6 @@ DSH.Bridge = (() => {
 		'debug.retitled': opDebugRetitle,
 		'debug.update': opDebugUpdate,
 		'debug.httpserver': opDebugHttpServer,
-		'debug.wps': opDebugWps,
 		'debug.dshinstall': opDebugDshInstall,
 	};
 

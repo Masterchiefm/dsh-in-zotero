@@ -47,7 +47,6 @@ async function startup({ id, version, resourceURI, rootURI }, reason) {
 		'content/scripts/refetch.js',
 		'content/scripts/sessionWindow.js',
 		'content/scripts/update.js',
-		'content/scripts/wps.js',
 		'content/scripts/index.js',
 	];
 	for (const script of scripts) {
@@ -89,7 +88,6 @@ function shutdown({ id, version, resourceURI, rootURI }, reason) {
 
 	for (const script of [
 		'content/scripts/index.js',
-		'content/scripts/wps.js',
 		'content/scripts/update.js',
 		'content/scripts/sessionWindow.js',
 		'content/scripts/refetch.js',

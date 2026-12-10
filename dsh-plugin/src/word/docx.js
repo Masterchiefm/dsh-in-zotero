@@ -4,7 +4,7 @@
 // parseXml 的原始切片树承载，只重建被改动的段落——WPS/Word 打开时其余内容
 // （样式、编号、图片、脚注…）与原文件完全一致。
 //
-// Zotero 域的落盘形态与 Word 版插件逐字节一致（见 wps-addon/js/document.js）：
+// Zotero 域的落盘形态与 Word 版插件逐字节一致（见 WPS-Citation 仓库的 wps-addon/js/document.js）：
 //   引文  ADDIN ZOTERO_ITEM CSL_CITATION {…}   （复杂域：begin/instrText/separate/结果/end）
 //   书目  ADDIN ZOTERO_BIBL {…} CSL_BIBLIOGRAPHY（结果横跨多个段落）
 // 文档偏好写两份，两边刷新都认：

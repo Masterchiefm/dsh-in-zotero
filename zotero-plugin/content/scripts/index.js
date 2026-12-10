@@ -52,17 +52,29 @@ DSH.UI = (() => {
 		const button = doc.createXULElement('toolbarbutton');
 		button.id = TOOLBAR_BUTTON_ID;
 		button.className = 'zotero-tb-button';
-		button.setAttribute('tooltiptext', '打开 DSH 悬浮对话窗（已显示时点击收起）');
+		button.setAttribute('tooltiptext', '打开 DSH 会话界面');
 		button.setAttribute('style', 'list-style-image: url(chrome://dsh-in-zotero/content/icons/icon.svg)');
 		button.addEventListener('command', () => {
-			// Toggle: while the floating panel is up, the click hides it again
-			// (page + sidecar stay warm — the next click is instant). The tab
-			// host keeps its open semantics; it has its own close affordance.
-			if (DSH.SessionWindow.state.host === 'panel') {
-				DSH.SessionWindow.close();
-				return;
+			// 按宿主分派：详情栏 = 快速定位（连点都是定位，不隐藏不切宿主——
+			// 隐藏走栏目自身的宿主切换按钮）；悬浮窗 = 显示/隐藏 toggle（页面 +
+			// sidecar 保活，下次秒开）；其他 = 打开（section 在途时 surface 会
+			// 落回详情栏）。
+			const s = DSH.SessionWindow.state;
+			if (s.host === 'section') {
+				void DSH.SessionWindow.focusSection();
 			}
-			void openSessionWindow('list');
+			else if (s.host === 'panel') {
+				DSH.SessionWindow.close();
+			}
+			else {
+				void openSessionWindow('list');
+			}
+			// Tooltip 跟随本次点击后的语义（下次 hover 生效）。
+			const host = DSH.SessionWindow.state.host;
+			button.setAttribute('tooltiptext',
+				host === 'section' ? '定位 DSH 会话栏目（详情栏显示中，点击滚动到位）'
+					: host === 'panel' ? '收起 DSH 悬浮对话窗（dsh 继续在后台运行）'
+						: '打开 DSH 会话界面');
 		});
 		// "在『新建条目』『通过标识符添加条目』那条按钮组的最后"：append after the
 		// note-add button, before the flexible spacer / search box.
@@ -369,18 +381,6 @@ Zotero.DSHinZotero = {
 	enableHttpServer() {
 		return enableHttpServer();
 	},
-	/** WPS 文字引用加载项的状态（settings pane's「WPS 文字引用」section）。 */
-	wpsStatus() {
-		return DSH.WPS.status();
-	},
-	/** 一键修复：安装/更新加载项文件、重写登记；内容已正确时不动任何文件。 */
-	wpsFix() {
-		return DSH.WPS.install();
-	},
-	/** 卸载 WPS 文字引用加载项。 */
-	wpsUninstall() {
-		return DSH.WPS.uninstall();
-	},
 	/** 把 dsh 桥插件装进一个标准 dsh profile（target: 'desktop'（默认）|
 	 * 'web'）——设置面板「标准 dsh 连接」安装按钮的执行端。 */
 	installBridgeToDsh(target = 'desktop') {
@@ -405,15 +405,6 @@ Zotero.DSHinZotero = {
 			}
 			catch (e) {
 				DSH.Util.log('bridge register failed', e);
-			}
-
-			// WPS add-in bridge (CORS-enabled relay into Zotero's integration
-			// endpoints). Independent of the sidecar: it works with plain Zotero.
-			try {
-				DSH.WPS.register();
-			}
-			catch (e) {
-				DSH.Util.log('wps bridge register failed', e);
 			}
 
 			// Word citation formatting endpoints (headless citeproc driver for
@@ -449,6 +440,17 @@ Zotero.DSHinZotero = {
 			// Settings pane (dsh source: bundled runtime / local install /
 			// attach to a running instance; node path; translate options).
 			void DSH.UI.ensurePrefsPane();
+
+			// Item-pane custom section (详情栏 host): registering at startup
+			// makes the section exist in every item pane Zotero renders (library
+			// + reader tabs). It stays hidden until the session surface is
+			// switched there.
+			try {
+				DSH.SessionWindow.ensureSectionRegistered();
+			}
+			catch (e) {
+				DSH.Util.log('section register failed', e);
+			}
 
 			// Reader hooks: wake button (renders left of 外观) + 译 popup.
 			try {
@@ -564,6 +566,17 @@ Zotero.DSHinZotero = {
 			catch (e) {
 				DSH.Util.log('stylesheet failed', e);
 			}
+
+			// Fluent strings for the details-pane section header/sidenav: Zotero
+			// registers locale/<lang>/*.ftl into the unified plugin L10n source,
+			// but the window document must list the resource id to resolve the
+			// ids (section-dsh-chat / sidenav-dsh-chat / pane-dsh-chat).
+			try {
+				win.document.l10n?.addResourceIds?.(['dsh-in-zotero.ftl']);
+			}
+			catch (e) {
+				DSH.Util.log('l10n resource failed', e);
+			}
 		},
 
 		onMainWindowUnload(win) {
@@ -572,6 +585,7 @@ Zotero.DSHinZotero = {
 				button?.remove();
 				win.document.getElementById('dsh-in-zotero-refetch-menu')?.remove();
 				win.document.getElementById('dsh-in-zotero-refetch-menu-separator')?.remove();
+				try { win.document.l10n?.removeResourceIds?.(['dsh-in-zotero.ftl']); } catch (e) { /* cosmetic */ }
 			}
 			catch (e) { /* window is closing anyway */ }
 		},
@@ -579,18 +593,28 @@ Zotero.DSHinZotero = {
 		onShutdown() {
 			try { DSH.Sidecar.stop(); } catch (e) { /* best effort */ }
 		try { DSH.Bridge.unregister(); } catch (e) { /* best effort */ }
-		try { DSH.WPS.unregister(); } catch (e) { /* best effort */ }
 		try { DSH.Word.unregister(); } catch (e) { /* best effort */ }
 			try { DSH.E2E?.unregister(); } catch (e) { /* only present in e2e mode */ }
 			try { Zotero.Reader.unregisterEventListener?.('renderToolbar', DSH.UI.onRenderToolbar); } catch (e) { /* best effort */ }
 			try { Zotero.Notifier.unregisterObserver('dsh-in-zotero-tabs'); } catch (e) { /* best effort */ }
 			// Tear down the session surface (tab first: its onClose swaps the
-			// page back, then the whole panel tree goes away with the browser).
+			// page back, then the whole panel tree goes away with the browser;
+			// the details-pane package/fallback and the section registration
+			// follow).
 			try {
 				const s = DSH.SessionWindow.state;
 				if (s.tab && s.window) s.window.Zotero_Tabs.close(s.tab.id);
 				if (s.observeTimer) clearInterval(s.observeTimer);
+				s.section?.pkg?.remove();
 				s.panel?.root?.remove();
+				// No-selection fallback home must never outlive the plugin —
+				// Zotero's own deck has to come back.
+				const win = Zotero.getMainWindow();
+				win?.document?.querySelector('#zotero-item-pane > .dsh-itempane-fallback')?.remove();
+				const deck = win?.document?.getElementById('zotero-item-pane-content');
+				if (deck) deck.hidden = false;
+				const sectionId = DSH.SessionWindow.ensureSectionRegistered?.id;
+				if (sectionId) Zotero.ItemPaneManager?.unregisterSection?.(sectionId);
 			}
 			catch (e) { /* window may already be gone */ }
 			delete Zotero.DSHinZotero;

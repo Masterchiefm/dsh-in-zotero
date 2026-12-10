@@ -1,8 +1,8 @@
 // Zotero 集成给出的引文/书目 HTML → OOXML run 段。
 //
 // Zotero 刷新文档时会拿「域结果的纯文本」和 HTML 的 textContent 逐字比对，判断
-// 用户有没有手改引文；所以这里摊平 HTML 的规则必须与 WPS 加载项的 html.js
-// （zotero-plugin/content/wps-addon/js/html.js）逐条一致：同样的标签集合、同样
+// 用户有没有手改引文；所以这里摊平 HTML 的规则必须与 WPS-Citation 插件加载项的 html.js
+// （相邻仓库 ../WPS-Citation/content/wps-addon/js/html.js；0.1.36 起从本仓库独立出去）逐条一致：同样的标签集合、同样
 // 的块级边界处理、同样的 csl-left-margin 制表符补齐——两边写出的文档才能互通。
 //
 // 差异只有输出目标：html.js 产出 {text, spans}（字符区间格式），这里直接产出
@@ -11,7 +11,7 @@
 
 import { escapeXml, parseXml } from './xml.js'
 
-// 与 wps-addon html.js 保持一致的三张表。
+// 与 wps-addon html.js（WPS-Citation 仓库）保持一致的三张表。
 const BLOCK = new Set(['p', 'div', 'h1', 'h2', 'h3', 'h4', 'h5', 'h6', 'ul', 'ol', 'li', 'blockquote',
 	'pre', 'table', 'thead', 'tbody', 'tr', 'td', 'th', 'section', 'article', 'aside', 'header',
 	'footer', 'figure', 'figcaption', 'dl', 'dt', 'dd', 'hr', 'body', 'html', 'center', 'address'])
@@ -64,7 +64,7 @@ function hasDescendant(node, name) {
 }
 
 /**
- * 把解析后的 HTML 树摊平成原子序列（语义对齐 wps-addon html.js 的 flatten）：
+ * 把解析后的 HTML 树摊平成原子序列（语义对齐 wps-addon html.js（WPS-Citation 仓库）的 flatten）：
  *   {t:'t', text, fmt|null} 文字   {t:'b'} 段落边界
  * @param {object} root - parseXml 的根节点
  * @param {{tabCount?: number}} [options]

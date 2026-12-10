@@ -12,6 +12,13 @@
 	position: fixed;
 	z-index: 9999;
 	display: flex;
+	/* Parked at the window top the strip overlaps Zotero's custom-titlebar
+	 * drag rows (#tab-bar-container is a full-width -moz-window-dragging:drag
+	 * region) — without no-drag the drag region wins the mousedown and moves
+	 * the whole Zotero window instead of the panel. no-drag subtracts this
+	 * subtree from the drag region (same mechanism as the tab bar's own
+	 * scroll arrows). */
+	-moz-window-dragging: no-drag;
 }
 
 /* The UA sheet's [hidden]{display:none} loses to the author `display:flex`
@@ -165,11 +172,74 @@
 	list-style-image: url('chrome://dsh-in-zotero/content/icons/close.svg');
 }
 
+/* Collapsed panel: the same button becomes the expand chevron (points down —
+ * clicking re-opens the body below the strip). Higher specificity than the
+ * static .dsh-panel .dsh-collapse rule above. */
+.dsh-panel-host[data-collapsed="true"] .dsh-collapse {
+	list-style-image: url('chrome://dsh-in-zotero/content/icons/expand.svg');
+}
+
+/* Panel: the second host switch — dock the session into the item pane's
+ * details column (a right-side filled column glyph, vs maximize's full
+ * window for the full-tab switch). */
+.dsh-panel .dsh-section-switch {
+	list-style-image: url('chrome://dsh-in-zotero/content/icons/sidebar.svg');
+	padding: 2px 5px;
+}
+
 /* Tab strip: the back-to-panel button is icon-only (window-restore glyph) and
  * appended last, so it sits alone at the strip's top-right corner. */
 .dsh-session-root .dsh-host-switch {
 	list-style-image: url('chrome://dsh-in-zotero/content/icons/restore.svg');
 	padding: 2px 5px;
+}
+
+/* --- details-pane section host (详情栏) --------------------------------------- */
+
+/* The strip lives inside the section body — slimmer than the panel strip and
+ * two-row: controls on top, cold-start status line below (hidden while
+ * empty). The section header (title/icon/twisty) is Zotero's own. */
+.dsh-strip-section {
+	padding: 3px 6px;
+	gap: 5px;
+}
+
+.dsh-strip-section .dsh-session-select {
+	min-width: 0;
+	max-width: none;
+}
+
+.dsh-strip-section .dsh-host-switch {
+	list-style-image: url('chrome://dsh-in-zotero/content/icons/restore.svg');
+	padding: 2px 5px;
+}
+
+.dsh-strip-section .dsh-strip-status {
+	margin-inline-start: 0;
+	font-size: 11px;
+	/* Constrain to the column so crop="end" actually engages on long hints. */
+	max-width: 100%;
+}
+
+/* The docked package: strip + live browser, sized by a pref (the section body
+ * is a block in a scrolling column, so an explicit height carries the chat). */
+.dsh-section-package {
+	background: var(--material-toolbar);
+}
+
+.dsh-section-package .dsh-session-browser {
+	flex: 1;
+}
+
+/* Details-pane fallback home (library tab, nothing selected): shown = our
+ * chat fills the item pane while Zotero's own deck is hidden. */
+.dsh-itempane-fallback {
+	background: var(--material-toolbar);
+}
+
+.dsh-itempane-fallback .dsh-section-package {
+	/* Fill the pane — the inline height is for section bodies. */
+	flex: 1;
 }
 
 .dsh-session-select {

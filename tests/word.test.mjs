@@ -3,8 +3,8 @@
 //   1. src/word/zip.js    : docx 包的 zip 读写往返
 //   2. src/word/xml.js    : 字节保真往返、实体、属性里的 `>`
 //   3. src/word/htmlruns.js: Zotero HTML → 段落/run（text 逐字等于 textContent；
-//                           与 wps-addon html.js 同规则——WPS html.js 用同一批
-//                           样例做交叉校验）
+//                           与 WPS-Citation 插件的 html.js 同规则——相邻仓库
+//                           ../WPS-Citation 存在时用同一批样例做交叉校验）
 //   4. src/word/docx.js   : 文档创建/域扫描（嵌套、同段多域）/域更新/书目跨段/
 //                           ZOTERO_PREF 文档偏好双落盘
 //   5. src/word/index.js  : blocks DSL 规划 + 装配（喂假的 word.format 结果，
@@ -95,7 +95,11 @@ console.log('\n--- Zotero HTML → runs ---')
 }
 
 // wps-addon html.js 交叉校验：同一批 HTML，两边摊平规则必须给出相同文字。
+// 加载项本体 0.1.36 起住在相邻仓库 ../WPS-Citation（本仓库不再打包它）——
+// 仓库在旁边时就地校验，不在则跳过（CI 只检本仓库）。
 {
+	const addonHtmlPath = path.join(ROOT, '..', 'WPS-Citation', 'content', 'wps-addon', 'js', 'html.js')
+	if (fs.existsSync(addonHtmlPath)) {
 	const addonVm = (async () => {
 		const vm = await import('node:vm')
 		const textNode = (value) => ({ nodeType: 3, nodeValue: value, childNodes: [] })
@@ -113,7 +117,7 @@ console.log('\n--- Zotero HTML → runs ---')
 	})()
 	const { vm, domNode, textNode } = await addonVm
 	const htmlCtx = vm.createContext({ window: {}, DOMParser: null })
-	vm.runInContext(fs.readFileSync(path.join(ROOT, 'zotero-plugin/content/wps-addon/js/html.js'), 'utf8'), htmlCtx)
+	vm.runInContext(fs.readFileSync(addonHtmlPath, 'utf8'), htmlCtx)
 	// html.js 需要 DOM 树；这里直接喂自建节点树（fromNode 入口，wps.test.mjs 同款）
 	const tree = domNode('div', { class: 'csl-entry' }, [
 		domNode('div', { class: 'csl-left-margin' }, [textNode('1.')]),
@@ -131,6 +135,10 @@ console.log('\n--- Zotero HTML → runs ---')
 		compiled.text.replace(/\r/g, '\n') === ours.text, `wps=${JSON.stringify(compiled.text)} ours=${JSON.stringify(ours.text)}`)
 	check('cross-check vs wps-addon html.js: same spans count',
 		compiled.spans.filter((s) => s.fmt.italic).length === ours.paragraphs[0].atoms.filter((a) => a.fmt?.italic).length)
+	}
+	else {
+		console.log('skip  cross-check vs wps-addon html.js (sibling ../WPS-Citation not present)')
+	}
 }
 
 // ---------------------------------------------------------------- docx.js

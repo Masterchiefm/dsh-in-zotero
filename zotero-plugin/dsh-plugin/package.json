@@ -1,8 +1,8 @@
 {
   "name": "dsh-in-zotero",
-  "version": "0.1.34",
+  "version": "0.1.38",
   "license": "MIT",
-  "description": "DeepSeek Harness bridge for Zotero: zotero_* agent tools over Zotero's own HTTP APIs, streaming translation, and session management for the dsh-in-zotero plugin.",
+  "description": "DeepSeek Harness（dsh）的 Zotero 连接件：zotero_* agent 工具（经 Zotero 自身 HTTP 接口）、流式翻译与会话管理 / Zotero connector for DeepSeek Harness (dsh): zotero_* agent tools over Zotero own HTTP APIs, streaming translation, and session management.",
   "type": "module",
   "main": "./index.js",
   "exports": {

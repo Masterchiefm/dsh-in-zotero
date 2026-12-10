@@ -1,16 +1,16 @@
 {
   "name": "dsh-in-zotero",
-  "version": "0.1.35",
+  "version": "0.1.38",
   "license": "MIT",
   "private": true,
   "type": "module",
-  "description": "Embed DeepSeek Harness (dsh) into Zotero. Development/build tooling only 鈥?the plugin itself has zero runtime dependencies.",
+  "description": "把 DeepSeek Harness（dsh）装进 Zotero：内嵌原生会话窗、按文献绑定的阅读助手、划词流式翻译、AI 元数据重取。本仓库仅构建/打包工具，插件零运行时依赖 / Embed DeepSeek Harness (dsh) into Zotero: native dsh session window, per-item reading assistant, streaming selection translation, AI metadata refetch. Build tooling only — the plugin itself has zero runtime dependencies.",
   "scripts": {
     "build": "node scripts/build-xpi.mjs",
     "test:sidecar": "node tests/sidecar.test.mjs",
     "test:standalone": "node tests/standalone.test.mjs",
     "test:dshinstall": "node tests/dshinstall.test.mjs",
     "test:installer": "node tests/install-to-zotero.test.mjs",
-    "test:wps": "node tests/wps.test.mjs"
+    "test:word": "node tests/word.test.mjs"
   }
 }

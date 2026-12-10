@@ -1,16 +1,23 @@
-// dsh-in-zotero — the DSH session surface. TWO hosts share ONE live dsh web
-// page:
+// dsh-in-zotero — the DSH session surface. THREE hosts share ONE live dsh
+// web page:
 //
 //  - a floating panel over the library (default). Its narrow width makes the
 //    dsh UI auto-collapse its session sidebar (< 1024px), leaving the chat
 //    front and centre; the sidebar re-opens as a drawer inside the page.
 //  - a full Zotero tab ("切换为标签页" in the panel header, and back again).
+//  - the item pane's details column ("切换到详情栏", panel header): a custom
+//    section (Zotero.ItemPaneManager.registerSection, paneID 'dsh-chat')
+//    rendered by EVERY <item-details> instance — the library item pane and
+//    each reader tab's context pane — so the chat follows the active view.
+//    The section stays hidden until the section host is active.
 //
 // The embedded page is fully loaded at most ONCE per sidecar run: the first
 // load uses a cookie-authenticated bare URL (no ?token → no redirect → no
 // dropped fragment), and every later session switch is a hash-only navigation
 // (same-document, no "Loading plugins" splash again). Switching hosts swaps
-// the browser contents (browser.swapBrowsers), never reloading the page.
+// the browser contents (browser.swapBrowsers), never reloading the page — a
+// live browser must NEVER be reparented in the DOM (that reloads it), which
+// is why each section dock builds a fresh browser and swaps the page into it.
 // Closing the panel merely hides it — the page and the sidecar stay warm, so
 // re-opening is instant.
 //
@@ -26,25 +33,32 @@
 // mode. Tab-following is silent — no rebinding toasts.
 
 DSH.SessionWindow = (() => {
-	const { log, prefGetJSON, prefSetJSON, toast } = DSH.Util;
+	const { log, prefGet, prefGetJSON, prefSetJSON, toast } = DSH.Util;
 
 	const TAB_TYPE = 'dsh-session';
 	const PANEL_HOST_ID = 'dsh-panel-host';
+	const SECTION_PANE_ID = 'dsh-chat'; // item-pane custom section (details pane)
 	const PANEL_MIN = { width: 360, height: 320 };
 	const PANEL_DEFAULT = { width: 460, height: 560 };
 
 	const state = {
 		window: null, // the main window owning everything
-		host: null, // 'panel' | 'tab' | null (hidden — page kept alive)
+		host: null, // 'panel' | 'tab' | 'section' | null (hidden — page kept alive)
+		lastHost: null, // last non-hidden host — surface() prefers it when host is null
 		panel: null, // { root(host box), box(panel vbox), strip, browser, grip }
 		tab: null, // { id, strip, browser }
+		section: null, // { pkg(vbox), browser, strip } — docked in the active section body
 		browser: null, // the browser element currently holding the live page
-		strips: [], // every strip (panel + tab) — refreshed together
+		strips: [], // every strip (panel + tab + section) — refreshed together
 		current: null, // { mode, itemID, sessionId }
 		observeTimer: null,
 		navigating: false,
 		collapsed: false,
 		suppressFollow: false, // true while a host switch is rearranging tabs
+		sectionDocking: false, // true while a section dock is polling for its target
+		pendingHost: null, // 'section' while a section switch is mid-dock
+		sectionSeq: 0, // bump on every dock attempt — stale docks self-abandon
+		hostSeq: 0, // bump on every setHost — stale async switch bodies self-abandon
 		followSeq: 0, // bump on every tab-follow — stale follows self-abandon
 		navSeq: 0, // bump on every navigateToSession — stale navigations abort
 		collectionSig: '', // last-pushed collection tree position (JSON sig)
@@ -230,15 +244,26 @@ DSH.SessionWindow = (() => {
 	// --- strip (shared by both hosts) -------------------------------------------
 
 	/**
-	 * @param {'panel'|'tab'} kind — the panel strip adds collapse/settings/close
-	 * and doubles as the drag handle (buttons opt out via cursor + drag guard);
-	 * the tab strip carries the back-switch as an icon pinned to the far right.
+	 * @param {'panel'|'tab'|'section'} kind — the panel strip adds
+	 * collapse/settings/close and doubles as the drag handle (buttons opt out
+	 * via cursor + drag guard); the tab strip carries the back-switch as an
+	 * icon pinned to the far right; the section strip is a slim two-row
+	 * header inside the details-pane section body (no icon/title — the
+	 * section header is Zotero's own).
 	 */
 	function makeStrip(win, kind) {
 		const doc = win.document;
-		const root = doc.createXULElement('hbox');
-		root.setAttribute('class', 'dsh-strip');
-		root.setAttribute('align', 'center');
+		const section = kind === 'section';
+		const root = doc.createXULElement(section ? 'vbox' : 'hbox');
+		root.setAttribute('class', `dsh-strip${section ? ' dsh-strip-section' : ''}`);
+		if (!section) root.setAttribute('align', 'center');
+		// Row container for the section variant; the root itself for the rest.
+		const row = section ? (() => {
+			const r = doc.createXULElement('hbox');
+			r.setAttribute('align', 'center');
+			root.appendChild(r);
+			return r;
+		})() : root;
 
 		const icon = doc.createElement('image');
 		icon.setAttribute('class', 'dsh-strip-icon');
@@ -261,7 +286,7 @@ DSH.SessionWindow = (() => {
 		});
 
 		const newButton = doc.createXULElement('toolbarbutton');
-		newButton.setAttribute('label', kind === 'panel' ? '新建' : '新建会话');
+		newButton.setAttribute('label', kind === 'panel' || section ? '新建' : '新建会话');
 		newButton.setAttribute('class', 'dsh-strip-button dsh-new-session');
 		newButton.setAttribute('tooltiptext', '新建会话');
 		newButton.addEventListener('command', () => void newSessionForCurrentMode());
@@ -284,7 +309,8 @@ DSH.SessionWindow = (() => {
 		status.setAttribute('class', 'dsh-strip-status');
 		status.setAttribute('value', '');
 		status.setAttribute('crop', 'end');
-		status.setAttribute('flex', kind === 'panel' ? '0' : '1');
+		status.setAttribute('flex', kind === 'panel' || section ? '0' : '1');
+		if (section) status.hidden = true; // two-row variant: shown only when there is news
 
 		const strip = { kind, root, selector, popup, status, newButton };
 		if (kind === 'panel') {
@@ -296,17 +322,27 @@ DSH.SessionWindow = (() => {
 
 			const collapse = doc.createXULElement('toolbarbutton');
 			collapse.setAttribute('class', 'dsh-strip-button dsh-collapse');
-			collapse.setAttribute('tooltiptext', '收起 / 展开');
+			collapse.setAttribute('tooltiptext', '收起为一条');
 			collapse.addEventListener('command', () => toggleCollapse());
+
+			const sectionSwitch = doc.createXULElement('toolbarbutton');
+			sectionSwitch.setAttribute('class', 'dsh-strip-button dsh-section-switch');
+			sectionSwitch.setAttribute('tooltiptext', '切换到右侧详情栏显示（会话不中断）');
+			sectionSwitch.addEventListener('command', () => setHost('section'));
 
 			const close = doc.createXULElement('toolbarbutton');
 			close.setAttribute('class', 'dsh-strip-button dsh-close');
 			close.setAttribute('tooltiptext', '关闭悬浮窗（dsh 继续在后台运行）');
 			close.addEventListener('command', () => setHost(null));
 
-			// Panel order: 新建 设置 折叠 标签页(icon) 关闭
-			root.append(icon, label, selector, newButton, settings, collapse, hostButton, close);
-			root.addEventListener('mousedown', (event) => startPanelDrag(event), { passive: true });
+			// Panel order: 新建 设置 折叠 标签页(icon) 详情栏(icon) 关闭
+			root.append(icon, label, selector, newButton, settings, collapse, hostButton, sectionSwitch, close);
+			root.addEventListener('mousedown', (event) => startPanelDrag(event));
+			root.appendChild(status);
+		}
+		else if (section) {
+			// Section order: selector stretches, 新建 + 回悬浮窗(icon) follow.
+			row.append(selector, newButton, hostButton);
 			root.appendChild(status);
 		}
 		else {
@@ -437,11 +473,16 @@ DSH.SessionWindow = (() => {
 		});
 	}
 
-	/** Dragging the panel by its strip (buttons/menulist excluded). */
+	/** Dragging the panel by its strip (buttons/menulist excluded). Non-passive
+	 * + preventDefault: when the panel is parked at the window top the strip
+	 * overlaps Zotero's custom-titlebar drag rows (#tab-bar-container is a
+	 * full-width -moz-window-dragging:drag region), whose default mousedown
+	 * starts a native window move loop that steals the whole gesture. */
 	function startPanelDrag(event) {
 		if (event.button !== 0) return;
 		const target = event.target;
 		if (target.closest && target.closest('button, toolbarbutton, menulist, menu, menuitem')) return;
+		event.preventDefault();
 		const win = state.window;
 		const root = state.panel?.root;
 		if (!win || !root) return;
@@ -527,6 +568,10 @@ DSH.SessionWindow = (() => {
 		const panel = state.panel;
 		if (!panel) return;
 		panel.root.setAttribute('data-collapsed', state.collapsed ? 'true' : 'false');
+		// The strip keeps its single button while collapsed — only its glyph
+		// (CSS: − → downward chevron) and hint flip to advertise re-expansion.
+		panel.strip.root.querySelector('.dsh-collapse')
+			?.setAttribute('tooltiptext', state.collapsed ? '展开（恢复悬浮窗）' : '收起为一条');
 		if (state.collapsed) {
 			panel.root.style.removeProperty('height');
 		}
@@ -679,6 +724,483 @@ DSH.SessionWindow = (() => {
 		}
 	}
 
+	// --- details-pane section host (详情栏) --------------------------------------
+	//
+	// A custom item-pane section (paneID 'dsh-chat') is rendered by every
+	// <item-details> instance Zotero creates — the library pane AND each reader
+	// tab's context pane. Only the ACTIVE instance's body hosts the live page:
+	// docking builds a fresh browser there and swaps the page into it, so the
+	// live browser element is never reparented (that would reload it).
+
+	function sectionSupported() {
+		return typeof Zotero.ItemPaneManager?.registerSection === 'function';
+	}
+
+	/** The data-pane value Zotero actually stamps on our section elements:
+	 * registerSection NAMESPACES the paneID with the plugin id (observed:
+	 * `dsh-in-zotero\@dsh\.local-dsh-chat`), and itemDetails renders exactly
+	 * that value into data-pane. DOM lookups must use the registered value —
+	 * never the raw constant. */
+	function sectionPaneAttr() {
+		return ensureSectionRegistered.id || SECTION_PANE_ID;
+	}
+
+	/** All rendered section elements (any item pane instance). */
+	function sectionElements() {
+		const win = state.window ?? Zotero.getMainWindow();
+		if (!win) return [];
+		const pane = sectionPaneAttr();
+		return [...win.document.querySelectorAll('item-pane-custom-section')]
+			.filter(el => el.dataset.pane === pane);
+	}
+
+	/** Register once at startup. Hidden by default (setEnabled in
+	 * onItemChange); appears in the details column only while the section
+	 * host is active. The section header/sidenav labels come from
+	 * locale/<lang>/dsh-in-zotero.ftl (resource id attached per window in
+	 * index.js onMainWindowLoad). */
+	function ensureSectionRegistered() {
+		if (!sectionSupported() || ensureSectionRegistered.done) return;
+		try {
+			const registered = Zotero.ItemPaneManager.registerSection({
+				paneID: SECTION_PANE_ID,
+				pluginID: ctx.ID,
+				header: { l10nID: 'section-dsh-chat', icon: 'chrome://dsh-in-zotero/content/icons/icon.svg' },
+				sidenav: { l10nID: 'sidenav-dsh-chat', icon: 'chrome://dsh-in-zotero/content/icons/icon.svg' },
+				// The section is per-item-pane-instance; enablement is global
+				// (host-driven), not item-driven.
+				onItemChange: ({ setEnabled }) => { setEnabled(state.host === 'section'); },
+				onRender: (props) => handleSectionRender(props),
+				onToggle: () => handleSectionToggle(),
+			});
+			// registerSection may return a namespaced id — unregisterSection
+			// wants exactly that value back (elements still carry the raw
+			// paneID in data-pane; queries key off the raw one).
+			ensureSectionRegistered.id = registered;
+			ensureSectionRegistered.done = registered !== false;
+		}
+		catch (e) {
+			log('item pane section registration failed', e?.message ?? e);
+		}
+	}
+
+	/** First render of a section body: build the slim strip. Zotero may render
+	 * this for the library pane and for every reader tab — each gets its own
+	 * strip (they all show the same session state), and dead ones are pruned
+	 * from state.strips when their container goes away. */
+	function handleSectionRender({ body }) {
+		try {
+			if (!body.dataset.dshBuilt) {
+				body.dataset.dshBuilt = '1';
+				const win = body.ownerDocument.defaultView;
+				body.appendChild(makeStrip(win, 'section').root);
+			}
+		}
+		catch (e) {
+			log('section render failed', e?.message ?? e);
+			return;
+		}
+		// Heal the dock: selection-driven renders can expose a new active
+		// instance (e.g. the user picks an item while the no-selection fallback
+		// is docked). The real section coming alive takes priority — restore
+		// Zotero's own deck first, then move the page over.
+		hideItemPaneFallback();
+		if (state.host === 'section' && !state.sectionDocking) {
+			void dockSectionIntoActive();
+		}
+	}
+
+	function handleSectionToggle() {
+		// User re-opened the section: make sure the live page is here.
+		if (state.host === 'section' && !state.sectionDocking) {
+			void dockSectionIntoActive();
+		}
+	}
+
+	/** The section element belonging to the ACTIVE Zotero tab (library item
+	 * pane, or the reader tab's context-pane item details). Zotero creates
+	 * sections lazily as item panes render, so poll briefly. */
+	async function findActiveSectionElement({ timeoutMs = 6000 } = {}) {
+		const win = state.window ?? Zotero.getMainWindow();
+		if (!win) return null;
+		const deadline = Date.now() + timeoutMs;
+		for (;;) {
+			const tabID = win.Zotero_Tabs.selectedID;
+			const library = win.Zotero_Tabs.selectedType === 'library' || tabID === 'zotero-pane';
+			for (const el of sectionElements()) {
+				const details = el.closest('item-details');
+				if (!details) continue;
+				const active = library
+					? details.id === 'zotero-item-details'
+					: details.dataset?.tabId === String(tabID);
+				if (active) return el;
+			}
+			if (Date.now() >= deadline) return null;
+			await Zotero.Promise.delay(250);
+		}
+	}
+
+	/** Un-hide the section element and everything around it that could hide
+	 * it: the collapsible section itself, the library item pane, the reader
+	 * context pane (splitters + box attrs — the pane is often collapsed). */
+	function revealSectionElement(el) {
+		const win = state.window ?? el.ownerDocument.defaultView;
+		el.hidden = false;
+		const sec = el.querySelector('collapsible-section');
+		if (sec && !sec.open) sec.open = true;
+		const details = el.closest('item-details');
+		if (details && details.id === 'zotero-item-details') {
+			const pane = win.document.getElementById('zotero-item-pane');
+			try { if (pane?.collapsed) pane.collapsed = false; }
+			catch (e) { log('item pane expand failed', e?.message ?? e); }
+		}
+		else {
+			try { if (win.ZoteroContextPane?.collapsed) win.ZoteroContextPane.collapsed = false; }
+			catch (e) { log('context pane expand failed', e?.message ?? e); }
+		}
+	}
+
+	/** Visible height of the section element (0 = hidden somewhere up the
+	 * ancestor chain). */
+	function sectionRectHeight(el) {
+		try { return el.getBoundingClientRect().height ?? 0; }
+		catch (e) { return 0; }
+	}
+
+	/** True while the library tab is active (its item pane can host the
+	 * no-selection fallback). */
+	function activeIsLibrary() {
+		const win = state.window ?? Zotero.getMainWindow();
+		const tabs = win?.Zotero_Tabs;
+		return !!tabs && (tabs.selectedType === 'library' || tabs.selectedID === 'zotero-pane');
+	}
+
+	/** Persist the host the user last chose — surface() restores it after a
+	 * restart, so a details-pane user pressing the wake button lands back in
+	 * the details pane instead of the default floating panel. */
+	function rememberHost(host) {
+		state.lastHost = host;
+		try { prefSet('lastHost', host); } catch (e) { /* cosmetic */ }
+	}
+
+	function rememberedHost() {
+		return state.lastHost || String(prefGet('lastHost', '') || '') || null;
+	}
+
+	// --- no-selection fallback (文库页未选中条目时的详情栏宿主) --------------------
+	//
+	// The registered section only EXISTS once <item-details> renders with an
+	// item (render() gates on this.item and renderCustomSections runs inside).
+	// With nothing selected Zotero shows its message pane instead — so the
+	// fallback is a plain vbox we own inside #zotero-item-pane: shown = our
+	// chat fills the pane while Zotero's own deck is hidden. Selecting an item
+	// later makes the real section render (onRender heal) and the fallback
+	// hands the page over and retires.
+
+	function ensureItemPaneFallback(win) {
+		const pane = win.document.getElementById('zotero-item-pane');
+		if (!pane) return null;
+		let fb = pane.querySelector(':scope > .dsh-itempane-fallback');
+		if (!fb) {
+			fb = win.document.createXULElement('vbox');
+			fb.setAttribute('class', 'dsh-itempane-fallback');
+			fb.setAttribute('flex', '1');
+			fb.hidden = true;
+			// Before the sidenav so Zotero's pin/order column stays in place.
+			const sidenav = pane.querySelector(':scope > item-pane-sidenav');
+			if (sidenav) pane.insertBefore(fb, sidenav);
+			else pane.appendChild(fb);
+		}
+		return fb;
+	}
+
+	function showItemPaneFallback(fb) {
+		fb.hidden = false;
+		const deck = fb.ownerDocument.getElementById('zotero-item-pane-content');
+		if (deck) deck.hidden = true;
+	}
+
+	/** Restore Zotero's own item pane (deck visible, fallback hidden). */
+	function hideItemPaneFallback() {
+		const win = state.window ?? Zotero.getMainWindow();
+		const fb = win?.document?.querySelector('#zotero-item-pane > .dsh-itempane-fallback');
+		if (!fb) return;
+		fb.hidden = true;
+		const deck = win.document.getElementById('zotero-item-pane-content');
+		if (deck) deck.hidden = false;
+	}
+
+	function teardownItemPaneFallback() {
+		const win = state.window ?? Zotero.getMainWindow();
+		const fb = win?.document?.querySelector('#zotero-item-pane > .dsh-itempane-fallback');
+		if (!fb) return;
+		fb.remove();
+		const deck = win.document.getElementById('zotero-item-pane-content');
+		if (deck) deck.hidden = false;
+	}
+
+	/** After a fresh dock into a real section, scroll the details column so
+	 * the chat is on screen — the section sits at the BOTTOM of the scroll
+	 * order (after info/abstract/attachments/…), and landing on the column
+	 * top reads as "nothing happened". scrollToPane is the exact call behind
+	 * Zotero's own「钉住该栏目」menu item; the paneID is the namespaced
+	 * data-pane value registerSection returned. */
+	function scrollSectionIntoView(el) {
+		try {
+			const details = el.closest('item-details');
+			const paneID = sectionPaneAttr();
+			if (details?.getPane?.(paneID)) details.scrollToPane?.(paneID, 'smooth');
+		}
+		catch (e) {
+			log('section scroll failed', e?.message ?? e);
+		}
+	}
+
+	/** Height of the docked chat inside the scrolling details column (pref so
+	 * users can tune it; no resize handle on sections by design). */
+	function sectionHeight() {
+		return Math.min(Math.max(Number(prefGet('sectionHeight', 560)) || 560, 280), 1600);
+	}
+
+	/** Build a fresh package (strip + browser) in `bodyEl` and swap the live
+	 * page into it. A strip already rendered into this body (onRender) is
+	 * reused; the retired package (now holding about:blank) is removed AFTER
+	 * the swap — its browser never carries content we need at that point. */
+	function dockSectionInto(bodyEl) {
+		const win = bodyEl.ownerDocument.defaultView;
+		const prev = state.section;
+		let strip = null;
+		const existing = bodyEl.querySelector(':scope > .dsh-strip-section');
+		if (existing) {
+			strip = state.strips.find(s => s.root === existing) ?? null;
+			if (!strip) existing.remove(); // stale/unregistered — rebuild below
+		}
+		if (!strip) strip = makeStrip(win, 'section');
+		const browser = makeBrowser(win);
+		const pkg = win.document.createXULElement('vbox');
+		pkg.setAttribute('class', 'dsh-section-package');
+		pkg.style.height = `${sectionHeight()}px`;
+		pkg.append(strip.root, browser);
+		bodyEl.appendChild(pkg);
+		// onRender guards on this flag — the strip above must not be doubled.
+		bodyEl.dataset.dshBuilt = '1';
+		moveLiveSession(browser);
+		if (prev?.pkg) prev.pkg.remove();
+		state.section = { pkg, browser, strip };
+		refreshStatus();
+		void refreshSelector();
+	}
+
+	/** Dock the live page into the ACTIVE tab's section body — the real
+	 * item-pane section when one is rendered and visible, otherwise (library
+	 * tab, nothing selected) the fallback home inside #zotero-item-pane.
+	 * Returns false when there is nowhere to dock — callers decide whether to
+	 * toast and stay. `reveal:false` (background health checks) only docks
+	 * into already-visible bodies; it never yanks open panes the user closed. */
+	async function dockSectionIntoActive({ reveal = true } = {}) {
+		if (!sectionSupported()) return false;
+		const seq = ++state.sectionSeq;
+		state.sectionDocking = true;
+		try {
+			const win = state.window ?? Zotero.getMainWindow();
+			// Library tab where the section was never yet rendered (no item
+			// selected since registration): skip the render wait entirely —
+			// the fallback is the destination.
+			let el = null;
+			if (!(activeIsLibrary() && sectionElements().length === 0)) {
+				el = await findActiveSectionElement();
+				if (seq !== state.sectionSeq) return true; // superseded — not a failure
+			}
+			if (el) {
+				const bodyEl = el.querySelector('[data-type="body"]');
+				const dockedHere = bodyEl && state.section?.pkg?.isConnected
+					&& bodyEl.contains(state.section.browser);
+				const dockedVisible = dockedHere && sectionRectHeight(state.section.pkg) > 0;
+				if (dockedVisible) {
+					hideItemPaneFallback(); // belt & suspenders: keep Zotero's deck live
+					// 空白宿主兜底 + 回到当前会话（见 ensurePageAndSession）
+					void ensurePageAndSession();
+					return true;
+				}
+				if (bodyEl && !dockedHere) {
+					if (reveal) revealSectionElement(el);
+					// Rendered-visibility gate: expansions (collapsible section,
+					// reader context pane splitters, library deck) settle over a
+					// few frames, and the library pane hides item-details behind
+					// its deck while nothing is selected. Docking into a
+					// display:none body swaps the live page into a hidden browser
+					// — blank + poisoned future swaps (same failure mode as the
+					// hidden panel). Wait up to ~2s for real boxes, re-asserting
+					// the expansion.
+					let rectH = 0;
+					for (let i = 0; i < 20; i++) {
+						rectH = sectionRectHeight(el);
+						if (rectH > 0) break;
+						await Zotero.Promise.delay(100);
+						if (seq !== state.sectionSeq) return true;
+						if (reveal && i % 4 === 3) revealSectionElement(el);
+					}
+					state.lastDockProbe = {
+						ts: Date.now(),
+						target: 'section',
+						rectH: Math.round(rectH),
+						hidden: !!el.hidden,
+						ctxCollapsed: (() => {
+							try { return !!Zotero.getMainWindow()?.ZoteroContextPane?.collapsed; }
+							catch (e) { return null; }
+						})(),
+					};
+					if (rectH > 0) {
+						if (seq !== state.sectionSeq) return true;
+						dockSectionInto(bodyEl);
+						// `sec.open = true` ran while the body held only the strip,
+						// so collapsible-section's --open-height measured ~34px; the
+						// 560px package inserted now would be clipped to nothing
+						// (no height change → no transition → no transitionend
+						// reset). Release the clamp explicitly.
+						el.querySelector('collapsible-section')
+							?.style.setProperty('--open-height', 'auto');
+						teardownItemPaneFallback(); // the fallback handed the page over
+						scrollSectionIntoView(el);
+						void ensurePageAndSession();
+						return true;
+					}
+					// Real section unreachable — on the library tab the fallback
+					// below may still work; anywhere else, give up.
+					if (!activeIsLibrary()) return false;
+				}
+			}
+			// No usable section element: on the library tab dock the fallback
+			// home — this is what makes the switch work with NOTHING selected
+			// (the real section needs a rendered item).
+			if (activeIsLibrary()) {
+				const fb = ensureItemPaneFallback(win);
+				if (!fb) return false;
+				const already = state.section?.pkg?.isConnected && fb.contains(state.section.browser);
+				if (!already) {
+					showItemPaneFallback(fb);
+					const pane = win.document.getElementById('zotero-item-pane');
+					try { if (reveal && pane?.collapsed) pane.collapsed = false; }
+					catch (e) { /* cosmetic */ }
+					let rectH = 0;
+					for (let i = 0; i < 10; i++) {
+						rectH = sectionRectHeight(fb);
+						if (rectH > 0) break;
+						await Zotero.Promise.delay(100);
+						if (seq !== state.sectionSeq) return true;
+					}
+					state.lastDockProbe = { ts: Date.now(), target: 'fallback', rectH: Math.round(rectH) };
+					if (rectH <= 0) return false;
+					if (seq !== state.sectionSeq) return true;
+					dockSectionInto(fb);
+					void ensurePageAndSession();
+				}
+				return true;
+			}
+			return false;
+		}
+		catch (e) {
+			log('section dock failed', e?.message ?? e);
+			return false;
+		}
+		finally {
+			state.sectionDocking = false;
+		}
+	}
+
+	/** Show/hide every section instance (the section appears in the details
+	 * column of the library pane and of every reader tab while active). */
+	function setSectionsVisible(visible) {
+		for (const el of sectionElements()) {
+			el.hidden = !visible;
+		}
+	}
+
+	/** 页面加载 + 回到当前会话：dock 链路的完整恢复。空白宿主兜底——dock 可能
+	 * 先于 sidecar 就绪落地（ensurePageLoaded 当时因 apiBase 为空静默放弃），
+	 * 布局层面一切"健康"但浏览器停在 about:blank；sidecar 起来后由这里补加载，
+	 * 加载成功后把嵌入页带回当前会话（否则用户看到的是 dsh 首页而非对话）。
+	 * 幂等：页面已加载时只做导航（navigateToSession 自带同哈希快速路径）。 */
+	function ensurePageAndSession() {
+		return ensurePageLoaded()
+			.then((ok) => {
+				if (ok && state.current?.sessionId) return navigateToSession(state.current.sessionId);
+				return ok;
+			})
+			.catch(() => false);
+	}
+
+	/** 唤醒按钮在详情栏宿主的语义：点击 = 快速定位。不切换宿主、不隐藏——
+	 * 确保 live 页面 dock 在激活视图的栏目里（不在则重新 dock，含展开被收起
+	 * 的面板）并滚动到栏目位置。幂等：连点每次都是定位。「健康」必须包含
+	 * 页面已加载——sidecar 冷启动窗口期停靠的宿主是 about:blank 空白，布局
+	 * 全"健康"但点一百次也没有内容；不健康路径与 ensurePageAndSession 都会
+	 * 补加载并把嵌入页带回当前会话。 */
+	async function focusSection() {
+		if (state.host !== 'section') return false;
+		const pageLoaded = (state.browser?.currentURI?.spec ?? 'about:blank') !== 'about:blank';
+		const healthy = pageLoaded
+			&& state.section?.pkg?.isConnected
+			&& sectionRectHeight(state.section.pkg) > 0;
+		if (!healthy) {
+			const ok = await dockSectionIntoActive({ reveal: true });
+			if (!ok) {
+				toast('DSH', '未能定位到右侧详情栏（请重试）');
+				return false;
+			}
+		}
+		void ensurePageAndSession();
+		const el = await findActiveSectionElement({ timeoutMs: 3000 });
+		if (el && state.section?.pkg && el.contains(state.section.browser)) {
+			// 聊天在真 section 里才滚动定位；fallback 宿主占满整栏，无滚动可言
+			scrollSectionIntoView(el);
+		}
+		hidePanel(); // 双保险：详情栏宿主下面板必须不可见
+		return true;
+	}
+
+	/** Leave the section host: the caller must have already swapped the live
+	 * page elsewhere (the retired package holds only about:blank here). The
+	 * seq bump aborts any in-flight dock before it can swap the page back
+	 * into a section browser behind our back. The fallback home (if docked)
+	 * retires too — Zotero's own item pane must come back fully. */
+	function teardownSection() {
+		state.sectionSeq++;
+		const prev = state.section;
+		state.section = null;
+		prev?.pkg?.remove();
+		teardownItemPaneFallback();
+		setSectionsVisible(false);
+	}
+
+	/** A Zotero tab just closed. Tab-following normally re-docks the live page
+	 * into the newly selected tab BEFORE the old container dies ('select'
+	 * fires first inside Zotero_Tabs.close); this covers the race where the
+	 * browser is still inside a doomed item-details — carry the page back into
+	 * the panel garage (shown briefly to receive the swap, then re-hidden;
+	 * layers swapped into a hidden browser never repaint). Reader-tab item
+	 * panes are NOT inside their tab container: they live in the shared
+	 * context-pane deck under id `<tabID>-context`, and Zotero's own observer
+	 * (priority 20) removes that element right after us (priority 10). */
+	function rescueSectionFromClosedTabs(ids) {
+		if (state.host !== 'section') return;
+		const browser = state.section?.browser;
+		if (!browser) return;
+		const closed = (ids ?? []).map(String);
+		const details = browser.closest('item-details');
+		if (!details) return;
+		const doomed = closed.some(id => details.id === id || details.id === `${id}-context`);
+		if (!doomed) return;
+		const panel = ensurePanel(state.window);
+		showPanel();
+		moveLiveSession(panel.browser);
+		hidePanel();
+		teardownSection();
+		state.host = null;
+		refreshStatus();
+		void refreshSelector();
+	}
+
 	// --- host switching ----------------------------------------------------------
 
 	/** Carry the live dsh page from one host browser to the other without a
@@ -686,7 +1208,10 @@ DSH.SessionWindow = (() => {
 	function moveLiveSession(targetBrowser) {
 		const from = state.browser;
 		if (!from || !targetBrowser || from === targetBrowser) {
-			if (targetBrowser) state.browser = targetBrowser;
+			if (targetBrowser) {
+				state.browser = targetBrowser;
+				activateDocShell(targetBrowser);
+			}
 			return;
 		}
 		const spec = from.currentURI?.spec ?? '';
@@ -694,6 +1219,13 @@ DSH.SessionWindow = (() => {
 			if (typeof from.swapBrowsers === 'function') {
 				from.swapBrowsers(targetBrowser);
 				state.browser = targetBrowser;
+				// Our browsers are never Zotero tabs, so nothing maintains their
+				// docShell activity — a swapped-into browser stays inactive and
+				// Gecko THROTTLES ITS TIMERS (reader.js: "an inactive docShell
+				// throttles rAF and timers"), freezing the page's ui.report
+				// heartbeat within seconds. The session surface is always a
+				// visible host — keep it fully awake in all of them.
+				activateDocShell(targetBrowser);
 				log(`live session swapped to ${targetBrowser.className || 'browser'} (${spec})`);
 				return;
 			}
@@ -704,15 +1236,30 @@ DSH.SessionWindow = (() => {
 		// Fallback: plain re-load into the target (page reloads, still correct).
 		log('swapBrowsers unavailable — falling back to re-navigation');
 		state.browser = targetBrowser;
+		activateDocShell(targetBrowser);
 		if (spec && spec !== 'about:blank') {
 			loadBrowser(stripHash(spec), { fragmentOnly: false });
 		}
+	}
+
+	/** Set <browser>.docShellIsActive (the reader's own mechanism, reader.js
+	 * _updateDocShellActivity). */
+	function activateDocShell(browser) {
+		try { browser.docShellIsActive = true; }
+		catch (e) { log('docShell activation failed', e?.message ?? e); }
 	}
 
 	function setHost(host) {
 		const win = state.window ?? Zotero.getMainWindow();
 		if (!win) return;
 		state.window = win;
+		// Every call (including concurrent ones — opDebugOpen's setHost followed
+		// by open()'s surface() re-target) invalidates older in-flight switches.
+		const hostSeq = ++state.hostSeq;
+		// pendingHost covers the whole 'section' switch window — including the
+		// fast path where the dock finished but this body hasn't resumed yet
+		// (a synchronous surface() in between must still see the section coming).
+		state.pendingHost = host === 'section' ? 'section' : null;
 		// Adding/closing tabs fires Notifier 'select' events for OTHER tabs
 		// (closing ours selects the previous one) — the follow logic must not
 		// hijack the conversation mid-switch.
@@ -723,7 +1270,9 @@ DSH.SessionWindow = (() => {
 				ensureTab(win); // adds AND selects → tab container visible
 				moveLiveSession(state.tab.browser); // both hosts visible here
 				hidePanel();
+				teardownSection(); // after the swap — the retired pkg holds about:blank
 				state.host = 'tab';
+				rememberHost('tab');
 				win.Zotero_Tabs.select(state.tab.id);
 			}
 			else if (host === 'panel') {
@@ -734,7 +1283,53 @@ DSH.SessionWindow = (() => {
 				showPanel();
 				moveLiveSession(panel.browser);
 				closeTabIfAny();
+				teardownSection();
 				state.host = 'panel';
+				rememberHost('panel');
+			}
+			else if (host === 'section') {
+				ensurePanel(win); // warm garage for the fallback / later swaps
+				const prevHost = state.host;
+				const seq = hostSeq;
+				// Docking is async (Zotero renders section bodies lazily); the
+				// suppression is released by the async body below.
+				void (async () => {
+					try {
+						const ok = await dockSectionIntoActive();
+						// A newer setHost (e.g. open()'s surface() re-targeting the
+						// panel mid-switch) owns the surface now — leave quietly.
+						if (seq !== state.hostSeq) return;
+						// ok can also mean "superseded": verify the dock actually
+						// landed, else we'd end host='section' with no pkg in the
+						// DOM and the live page stranded in the hidden garage.
+						if (!ok || !state.section?.pkg?.isConnected) {
+							// Nowhere to dock (typically: library tab without a
+							// selected item). Keep the current host — the panel
+							// stays visible so the chat never silently vanishes.
+							// Undo the partial reveal dockSectionIntoActive may
+							// have performed (but never hide a section that is
+							// already the live host).
+							if (prevHost !== 'section') setSectionsVisible(false);
+							toast('DSH', '未能停靠到右侧详情栏（请重试）');
+							return;
+						}
+						hidePanel();
+						closeTabIfAny();
+						setSectionsVisible(true);
+						state.host = 'section';
+						rememberHost('section');
+					}
+					catch (e) {
+						log(`setHost(section) failed`, e?.message ?? e);
+						toast('DSH', `切换到详情栏失败：${e.message}`);
+					}
+					finally {
+						void Zotero.Promise.delay(100).then(() => { state.suppressFollow = false; });
+					}
+					refreshStatus();
+					void refreshSelector();
+				})();
+				return;
 			}
 			else { // hidden — panel browser keeps the page alive in the garage
 				const panel = ensurePanel(win);
@@ -742,6 +1337,7 @@ DSH.SessionWindow = (() => {
 				moveLiveSession(panel.browser);
 				closeTabIfAny();
 				hidePanel();
+				teardownSection();
 				state.host = null;
 			}
 		}
@@ -761,6 +1357,9 @@ DSH.SessionWindow = (() => {
 	// --- status / selector ---------------------------------------------------------
 
 	function refreshStatus() {
+		// Section strips die with their item-pane containers (reader tabs) —
+		// prune detached ones so we never touch stale nodes.
+		state.strips = state.strips.filter(s => s.root.isConnected);
 		if (!state.strips.length) return;
 		const sidecar = DSH.Sidecar.state;
 		const phase = DSH.Sidecar.getPhase();
@@ -775,6 +1374,7 @@ DSH.SessionWindow = (() => {
 		else if (phase === 'ready' && degraded()) text = '桥插件未响应（仅对话）';
 		for (const strip of state.strips) {
 			strip.status.setAttribute('value', text);
+			if (strip.kind === 'section') strip.status.hidden = !text;
 		}
 	}
 
@@ -807,6 +1407,10 @@ DSH.SessionWindow = (() => {
 	 * Make sure the live browser shows the dsh web UI at all. At most one full
 	 * load happens per sidecar run, and it uses the LAUNCH URL (with ?token=)
 	 * so the REMOTE content process can authenticate on the first request.
+	 * Concurrent callers share one in-flight promise; the sidecar-not-ready
+	 * case (no apiBase yet) returns false SILENTLY so dock paths can retry on
+	 * a later health tick — a dock that lands before the sidecar boots must
+	 * not stay a blank browser forever.
 	 *
 	 * Why not the bare URL: dsh's browser cookie is SameSite=Strict and named
 	 * `dsh-auth-<sha256(host:port)>`. `connectAuth` mints it in the CHROME
@@ -822,6 +1426,7 @@ DSH.SessionWindow = (() => {
 	 * navigateToSession() with a fragment-only navigation, so nothing is lost.
 	 * Cookie bloat is kept in check by connectAuth's pruneAuthCookies().
 	 */
+	let ensurePageInflight = null;
 	async function ensurePageLoaded() {
 		const browser = state.browser;
 		if (!browser) return false;
@@ -833,21 +1438,30 @@ DSH.SessionWindow = (() => {
 			const ids = await pageSessionIds();
 			if (ids !== null) return true; // page alive and reporting
 		}
-		const launchUrl = DSH.Sidecar.state.token
-			? (DSH.Sidecar.state.url || `${apiBase}/?token=${encodeURIComponent(DSH.Sidecar.state.token)}`)
-			: `${apiBase}/`; // attach URL with no token: existing cookies only
-		log(`ensurePageLoaded: full load via launch URL (${degraded() ? 'degraded attach' : 'bundled'})`);
-		loadBrowser(launchUrl);
-		if (degraded()) {
-			// Nothing will ever report back — settle for the document landing.
-			for (let i = 0; i < 40 && !onOrigin(); i++) {
-				await Zotero.Promise.delay(300);
+		if (ensurePageInflight) return ensurePageInflight;
+		ensurePageInflight = (async () => {
+			try {
+				const launchUrl = DSH.Sidecar.state.token
+					? (DSH.Sidecar.state.url || `${apiBase}/?token=${encodeURIComponent(DSH.Sidecar.state.token)}`)
+					: `${apiBase}/`; // attach URL with no token: existing cookies only
+				log(`ensurePageLoaded: full load via launch URL (${degraded() ? 'degraded attach' : 'bundled'})`);
+				loadBrowser(launchUrl);
+				if (degraded()) {
+					// Nothing will ever report back — settle for the document landing.
+					for (let i = 0; i < 40 && !onOrigin(); i++) {
+						await Zotero.Promise.delay(300);
+					}
+					await Zotero.Promise.delay(800); // give the SPA a beat to paint
+					return onOrigin();
+				}
+				if (await waitForPage(90)) return true;
+				throw new Error('dsh 页面加载超时（嵌入式界面无响应）');
 			}
-			await Zotero.Promise.delay(800); // give the SPA a beat to paint
-			return onOrigin();
-		}
-		if (await waitForPage(90)) return true;
-		throw new Error('dsh 页面加载超时（嵌入式界面无响应）');
+			finally {
+				ensurePageInflight = null;
+			}
+		})();
+		return ensurePageInflight;
 	}
 
 	/**
@@ -928,9 +1542,22 @@ DSH.SessionWindow = (() => {
 		state.observeTimer = setInterval(async () => {
 			if (busy || !state.browser || !state.current) return;
 			if (state.navigating) return;
-			busy = true;
-			try {
-				// Collection watch (every tick ≈ 2 s): when the user moves around
+				busy = true;
+				try {
+					// Section-host health (≤ 2 s recovery): if the docked package
+					// collapsed to zero (e.g. the user deselected → the library
+					// deck moved off item-details), re-dock — the fallback home
+					// inside the item pane takes over until an item is selected
+					// again. The page-missing clause covers the dock-before-sidecar
+					// boot race (blank browser in a "healthy" body). reveal:false:
+					// never yank open panes the user closed.
+					const pageMissing = (state.browser?.currentURI?.spec ?? 'about:blank') === 'about:blank';
+					if (state.host === 'section' && !state.sectionDocking
+						&& (pageMissing
+							|| !(state.section?.pkg?.isConnected && sectionRectHeight(state.section.pkg) > 0))) {
+						void dockSectionIntoActive({ reveal: false });
+					}
+					// Collection watch (every tick ≈ 2 s): when the user moves around
 				// the collection tree, the injected guidance follows within one
 				// tick — the stored context must reflect where they are NOW.
 				const colSig = JSON.stringify(collectionContext() ?? null);
@@ -991,8 +1618,13 @@ DSH.SessionWindow = (() => {
 			Zotero.Notifier.registerObserver(
 				{
 					notify(event, type, ids, extraData) {
-						if (event !== 'select' || type !== 'tab' || !ids?.length) return;
+						if (type !== 'tab' || !ids?.length) return;
 						try {
+							if (event === 'close') {
+								rescueSectionFromClosedTabs(ids);
+								return;
+							}
+							if (event !== 'select') return;
 							void followActiveTab(ids[0], extraData?.[ids[0]]?.type);
 						}
 						catch (e) {
@@ -1001,7 +1633,12 @@ DSH.SessionWindow = (() => {
 					},
 				},
 				['tab'],
-				'dsh-in-zotero-tabs'
+				'dsh-in-zotero-tabs',
+				// Priority 10: must run BEFORE Zotero's context-pane observer
+				// (priority 20), whose tab-close handler REMOVES the reader tab's
+				// item-details element — with our docked browser still inside it.
+				// Rescuing the live page first keeps the session alive.
+				10
 			);
 			tabObserverWired = true;
 		}
@@ -1010,13 +1647,13 @@ DSH.SessionWindow = (() => {
 		}
 	}
 
-	/** Follow only while the surface is visible ('panel'/'tab') and no host
-	 * switch is in flight: a hidden panel keeps its session, and background
-	 * tab switches must not yank the sidecar up or fight the guided
-	 * navigation. */
+	/** Follow only while the surface is visible ('panel'/'tab'/'section') and
+	 * no host switch is in flight: a hidden panel keeps its session, and
+	 * background tab switches must not yank the sidecar up or fight the
+	 * guided navigation. */
 	function followEligible() {
 		if (state.suppressFollow) return false;
-		return (state.host === 'panel' || state.host === 'tab')
+		return (state.host === 'panel' || state.host === 'tab' || state.host === 'section')
 			&& DSH.Sidecar.isReady()
 			&& !degraded()
 			&& !!state.current;
@@ -1027,12 +1664,17 @@ DSH.SessionWindow = (() => {
 		if (!followEligible()) return;
 		if (tabType === 'library') {
 			followLibrary();
-			return;
 		}
-		if (typeof tabType === 'string' && tabType.startsWith('reader')) {
+		else if (typeof tabType === 'string' && tabType.startsWith('reader')) {
 			const itemID = Zotero.Reader.getByTabID(tabID)?.itemID
 				?? state.window?.Zotero_Tabs?.getTab?.(tabID)?.data?.itemID;
 			if (itemID) await followReader(Number(itemID));
+		}
+		// Section host: carry the live page into the newly active view's
+		// section body (the old body's container may be dying right now —
+		// rescueSectionFromClosedTabs handles the race if this misses it).
+		if (state.host === 'section' && !state.sectionDocking) {
+			void dockSectionIntoActive();
 		}
 	}
 
@@ -1129,6 +1771,7 @@ DSH.SessionWindow = (() => {
 	}
 
 	async function refreshSelector() {
+		state.strips = state.strips.filter(s => s.root.isConnected);
 		if (!state.strips.length) return;
 		try {
 			const current = state.current?.sessionId ?? '';
@@ -1279,14 +1922,28 @@ DSH.SessionWindow = (() => {
 
 	// --- entry points ---------------------------------------------------------------
 
-	/** Bring the session surface on screen (panel by default; the tab if that
-	 * is the live host). */
+	/** Bring the session surface on screen. Host priority: the live host → a
+	 * section switch still in flight → **the last non-hidden host** (重启/隐藏
+	 * 后点按钮回到用户上次的宿主——详情栏用户不会再被扔回浮窗) → panel. */
 	function surface({ preferTab = false } = {}) {
 		const win = Zotero.getMainWindow();
 		if (!win) return;
 		state.window = win;
-		if (preferTab || state.host === 'tab') {
+		const sectionPending = state.host === 'section' || state.pendingHost === 'section';
+		if (preferTab) {
 			setHost('tab');
+		}
+		else if (sectionPending) {
+			setHost('section'); // re-docks into the now-active view (idempotent)
+		}
+		else if (state.host === 'tab') {
+			setHost('tab');
+		}
+		else if (state.host === 'panel') {
+			setHost('panel');
+		}
+		else if (rememberedHost() === 'section') {
+			setHost('section'); // user's preferred home (persists restarts) — docks, fallback included
 		}
 		else {
 			setHost('panel');
@@ -1378,5 +2035,8 @@ DSH.SessionWindow = (() => {
 		setHost(null);
 	}
 
-	return { open, openOnSession, close, createSession, listSessions, setHost, state };
+	return {
+		open, openOnSession, close, createSession, listSessions, setHost,
+		ensureSectionRegistered, focusSection, state,
+	};
 })();
