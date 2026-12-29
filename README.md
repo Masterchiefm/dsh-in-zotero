@@ -100,6 +100,12 @@ node dsh-plugin/scripts/install-to-zotero.mjs --check
 
 <img src="screenshots/reader-assistant.png" width="760" alt="阅读器助手（每篇文献一个绑定会话，含「问AI」自动填入）">
 
+### 文章撰写
+您可以直接让dsh帮你写文章，并**带上zotero引用**
+<img width="1221" height="902" alt="屏幕截图 2026-12-29 134643" src="https://github.com/user-attachments/assets/4e2ddef6-eb25-4de3-856a-45c9a3f3c8e9" />
+<img width="1238" height="920" alt="屏幕截图 2026-12-29 133916" src="https://github.com/user-attachments/assets/96423db7-524e-4b91-994e-7624eefeb2bd" />
+
+
 ### 划词翻译「译」
 
 **入口**：阅读器划词弹窗。
