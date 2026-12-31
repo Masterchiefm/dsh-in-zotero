@@ -223,6 +223,231 @@ window.__ModuleLoader__.load({
       report()
       ctx.effect(() => () => { clearInterval(reportTimer); clearInterval(hashTimer) }, 'dsh-in-zotero: report loop')
 
+      // -- read answers from their first line ---------------------------------
+      // dsh's Chat follows the tail while a Turn runs. In the embedded window
+      // that pushes the opening lines of a long answer out of view before the
+      // reader can finish them. Pin the newest visible Assistant reply instead:
+      // scroll only as far as keeping its first line at the top of the Chat
+      // scrollport, and hand control back to the native follow policy as soon
+      // as the reader scrolls, jumps, or starts the next message. This is a
+      // page-level shim (the remote browser exposes no plugin API for Chat's
+      // scroll controller), keyed on the data attributes Chat itself uses for
+      // scroll ownership and turn state.
+      const PIN_MARGIN = 12
+      const READ_KEYS = new Set(['ArrowUp', 'ArrowDown', 'PageUp', 'PageDown', 'Home', 'End', ' '])
+      const pinStates = new Map()
+      const scrollTopDescriptor = typeof Element !== 'undefined'
+        ? Object.getOwnPropertyDescriptor(Element.prototype, 'scrollTop') : null
+      const nativeScrollTopGet = scrollTopDescriptor?.get
+      const nativeScrollTopSet = scrollTopDescriptor?.set
+      const scrollTopOf = (el) => (nativeScrollTopGet ? nativeScrollTopGet.call(el) : el.scrollTop)
+      const rowKey = (row) => row.dataset.chatFlowKey ?? row.dataset.chatNodeKey ?? ''
+
+      // The outer Chat column (groups carry their own nested [data-chat-flow]).
+      const answerRows = (scroller) => {
+        const flows = [...scroller.querySelectorAll('[data-chat-flow]')]
+        const flow = flows.find((el) => !el.closest('[data-step-process-content]'))
+        if (!flow) return []
+        const rows = []
+        for (const row of flow.querySelectorAll('[data-chat-flow-kind="assistant-step"]')) {
+          // A step's reasoning half lives inside the process group's own
+          // scroller; only the reply row outside it is the answer to read.
+          if (row.closest('[data-step-process-content]')) continue
+          if (row.getBoundingClientRect().height <= 4) continue
+          rows.push(row)
+        }
+        return rows
+      }
+
+      const createPinState = (scroller) => {
+        const state = {
+          scroller, locked: false, row: null, raf: null, bypass: false,
+          running: false, session: null, baseline: new Set(), seen: new Set(),
+        }
+
+        // Block the native tail-follow's downward scroll writes while pinned.
+        // Our own pin writes travel through the saved native accessors.
+        if (nativeScrollTopGet && nativeScrollTopSet) {
+          Object.defineProperty(scroller, 'scrollTop', {
+            configurable: true,
+            get() { return nativeScrollTopGet.call(this) },
+            set(value) {
+              const current = nativeScrollTopGet.call(this)
+              if (state.locked && !state.bypass && Number(value) > current + 0.5) return
+              nativeScrollTopSet.call(this, value)
+            },
+          })
+        }
+        const nativeScrollTo = scroller.scrollTo
+        if (typeof nativeScrollTo === 'function') {
+          scroller.scrollTo = function guardedScrollTo(...args) {
+            if (state.locked && !state.bypass) {
+              const first = args[0]
+              const target = first && typeof first === 'object' ? first.top : args[1]
+              if (typeof target === 'number' && target > scrollTopOf(this) + 0.5) return
+            }
+            return nativeScrollTo.apply(this, args)
+          }
+        }
+
+        const release = () => {
+          if (!state.locked) return
+          state.locked = false
+          state.row = null
+          if (state.raf !== null) {
+            cancelAnimationFrame(state.raf)
+            state.raf = null
+          }
+        }
+        state.release = release
+
+        const frame = () => {
+          state.raf = null
+          if (!state.locked) return
+          const row = state.row
+          if (!row || !row.isConnected) {
+            release()
+            return
+          }
+          if (scroller.clientHeight > 0) {
+            const floor = Math.max(0, scroller.scrollHeight - scroller.clientHeight)
+            const top = scrollTopOf(scroller)
+            const delta = row.getBoundingClientRect().top - scroller.getBoundingClientRect().top - PIN_MARGIN
+            const target = Math.max(0, Math.min(floor, top + delta))
+            if (Math.abs(target - top) > 0.5) {
+              state.bypass = true
+              try {
+                if (nativeScrollTopSet) nativeScrollTopSet.call(scroller, target)
+                else scroller.scrollTop = target
+              }
+              catch { /* detached */ }
+              finally { state.bypass = false }
+            }
+          }
+          if (state.locked) state.raf = requestAnimationFrame(frame)
+        }
+        state.schedule = () => {
+          if (state.locked && state.raf === null) state.raf = requestAnimationFrame(frame)
+        }
+        state.engage = (row) => {
+          state.locked = true
+          state.row = row
+          // Cancel an in-flight smooth tail scroll before taking the position over.
+          const top = scrollTopOf(scroller)
+          state.bypass = true
+          try {
+            if (typeof Element !== 'undefined' && typeof Element.prototype.scrollTo === 'function') {
+              Element.prototype.scrollTo.call(scroller, { top, behavior: 'instant' })
+            }
+          }
+          catch { /* detached */ }
+          finally { state.bypass = false }
+          state.schedule()
+        }
+
+        // Any real reading gesture returns ownership to the native follow policy.
+        // Clicking inside the reply text (selection, links, copy buttons) does not.
+        const onTakeover = () => release()
+        const onWheel = () => release()
+        const onPointerDown = (event) => {
+          if (event.target === scroller) release()
+        }
+        const onKeyDown = (event) => {
+          if (!state.locked) return
+          const target = event.target
+          const inComposer = target?.closest?.('[data-composer-seat]') != null
+          if (READ_KEYS.has(event.key) && !inComposer) release()
+          else if (event.key === 'Enter' && !event.shiftKey && inComposer) release()
+        }
+        const onClick = (event) => {
+          if (!state.locked) return
+          const target = event.target
+          const control = target?.closest?.('button, [role="button"], a[href]')
+          if (!control || control.closest('[data-chat-flow]')) return
+          release()
+        }
+        scroller.addEventListener('wheel', onWheel, { capture: true, passive: true })
+        scroller.addEventListener('touchstart', onTakeover, { capture: true, passive: true })
+        scroller.addEventListener('pointerdown', onPointerDown, { capture: true, passive: true })
+        scroller.addEventListener('keydown', onKeyDown, true)
+        scroller.addEventListener('click', onClick, true)
+
+        state.sync = () => {
+          if (!scroller.isConnected) {
+            release()
+            return false
+          }
+          const content = scroller.closest('[data-conversation-content]')
+          const session = content?.getAttribute('data-conversation-session') ?? null
+          const running = scroller.querySelector('[data-chat-running]:not([data-holding])') !== null
+          const rows = answerRows(scroller)
+          const keys = rows.map(rowKey)
+          if (session !== state.session) {
+            state.session = session
+            release()
+            state.running = running
+            state.baseline = new Set(keys)
+            state.seen = new Set(keys)
+            return true
+          }
+          if (!running) {
+            state.running = false
+            state.baseline = new Set(keys)
+            return true
+          }
+          if (!state.running) {
+            state.running = true
+            state.seen = new Set(state.baseline)
+          }
+          let newest = null
+          for (const row of rows) {
+            const key = rowKey(row)
+            if (state.seen.has(key)) continue
+            state.seen.add(key)
+            newest = row
+          }
+          if (newest !== null) state.engage(newest)
+          return true
+        }
+        state.dispose = () => {
+          release()
+          scroller.removeEventListener('wheel', onWheel, true)
+          scroller.removeEventListener('touchstart', onTakeover, true)
+          scroller.removeEventListener('pointerdown', onPointerDown, true)
+          scroller.removeEventListener('keydown', onKeyDown, true)
+          scroller.removeEventListener('click', onClick, true)
+        }
+        return state
+      }
+
+      const releaseAllPins = () => {
+        for (const state of pinStates.values()) state.release()
+      }
+      const syncPins = () => {
+        for (const scroller of document.querySelectorAll('[data-conversation-scroll]')) {
+          let state = pinStates.get(scroller)
+          if (!state) {
+            state = createPinState(scroller)
+            pinStates.set(scroller, state)
+          }
+          state.sync()
+        }
+        for (const [scroller, state] of [...pinStates]) {
+          if (scroller.isConnected) continue
+          state.dispose()
+          pinStates.delete(scroller)
+        }
+      }
+      const pinTimer = setInterval(syncPins, 120)
+      window.addEventListener('hashchange', releaseAllPins)
+      syncPins()
+      ctx.effect(() => () => {
+        clearInterval(pinTimer)
+        window.removeEventListener('hashchange', releaseAllPins)
+        for (const state of pinStates.values()) state.dispose()
+        pinStates.clear()
+      }, 'dsh-in-zotero: reading pin')
+
       // Kept for diagnostics in a normal browser (same-process embeds).
       const bridge = {
         version: '0.4.0',
